@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ハニカベ</title>
+  <meta name="claude:search" content="ハニカベ is a 3D browser incremental game. A teal crab named カベハカニ hops out of a broken mothership in a hub room, punches through a tutorial wall and delivers the rubble to the ship, which extends hoses to three honeycomb stages of hexagonal walls. Collect rubble for money, buy upgrades and skills, find a glowing crystal in each stage, repair the mothership and ram it through the sealed last wall to escape. Free three helper sea creatures (a walking fish that hauls rubble, an ice squid that freezes walls, an electric shrimp that speeds everyone up and fires beams) and hold C to send a drone up for a bird's-eye view. Toon-shaded with a hexagonal minimap." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet" />
+  <style>
+    :root { --honey: #ffc83a; --honey-d: #e08a10; --ink: #1b1410; --teal: #14b0bf; --panel: rgba(27, 20, 16, 0.78); }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #9fd8e8; color: #fff;
+      font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic", system-ui, sans-serif; user-select: none; }
+    #app canvas { display: block; }
+    kbd { display: inline-block; background: #fff; color: var(--ink); border-radius: 5px; padding: 0 6px; font: 800 13px/20px inherit;
+      font-family: inherit; box-shadow: 0 2px 0 #9a8a70; margin: 0 2px; }
+
+    /* HUD */
+    .hud { opacity: 0; transition: opacity .5s; pointer-events: none; }
+    body.playing .hud { opacity: 1; }
+    #status { position: fixed; top: 14px; left: 14px; background: var(--panel); border: 3px solid var(--ink); border-radius: 16px;
+      padding: 10px 16px 12px; min-width: 230px; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+    #status .name { font: 15px "Dela Gothic One", sans-serif; color: var(--teal); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill;
+      font-size: 20px; letter-spacing: .04em; }
+    #status .money { font-size: 28px; font-weight: 800; color: var(--honey); margin: 2px 0 6px; }
+    #status .money small { font-size: 15px; margin-left: 4px; color: #ffe8a8; }
+    #status .line { display: flex; justify-content: space-between; font-size: 14px; margin-top: 4px; }
+    .bar { height: 12px; background: rgba(255,255,255,.15); border-radius: 99px; overflow: hidden; border: 2px solid var(--ink); }
+    .bar i { display: block; height: 100%; width: 0; background: linear-gradient(#bde9ee, #7fc7cf); transition: width .15s; }
+    .bar i.full { background: linear-gradient(#ff9a8a, #e85b4a); }
+    #objective { position: fixed; top: 186px; left: 14px; width: 260px; background: var(--panel); border: 3px solid var(--ink); border-radius: 14px;
+      padding: 8px 14px 10px; font-size: 14px; }
+    #objective.pulse { animation: pulse .8s ease-out; }
+    @keyframes pulse { 0% { transform: scale(1.08); border-color: var(--honey); } 100% { transform: scale(1); } }
+    #objective .t { color: var(--honey); font-size: 12px; font-weight: 800; }
+    #objText { font-weight: 800; line-height: 1.4; margin: 2px 0 6px; }
+    #objective .pips { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 2px; }
+    #objective .pips span { width: 64px; opacity: .85; }
+    #crystals i { width: 14px; height: 18px; background: #444; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+    #crystals i.on { background: var(--c); }
+    #repairs i { width: 16px; height: 12px; border-radius: 3px; background: #444; border: 2px solid #222; }
+    #repairs i.on { background: var(--honey); }
+    #friends i { width: 20px; height: 20px; border-radius: 50%; background: #444; color: #888; font: 800 11px/20px inherit;
+      font-family: inherit; font-style: normal; text-align: center; border: 2px solid #222; }
+    #friends i.on { background: var(--c); color: var(--ink); }
+    .badge { position: fixed; left: 50%; transform: translateX(-50%); font-weight: 800; padding: 4px 14px; border-radius: 99px;
+      border: 3px solid var(--ink); opacity: 0; transition: opacity .2s; pointer-events: none; }
+    .badge.show { opacity: 1; }
+    #buff { bottom: 92px; background: #fff06a; color: var(--ink); }
+    #lockHint { bottom: 150px; background: var(--panel); color: #fff; font-size: 15px; }
+    #birdBadge { top: 14px; background: var(--panel); color: #fff; }
+    #mapwrap { position: fixed; top: 10px; right: 10px; width: 200px; text-align: center; }
+    #minimap { width: 200px; height: 200px; display: block; }
+    #areaName { display: inline-block; margin-top: -6px; background: var(--honey); color: var(--ink); font-weight: 800; font-size: 14px;
+      padding: 2px 14px; border-radius: 99px; border: 3px solid var(--ink); }
+    #result { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+      background: rgba(27,20,16,.55); }
+    #result.show { display: flex; }
+    #result h1 { margin: 0; font: clamp(48px, 9vw, 96px)/1 "Dela Gothic One", sans-serif; color: var(--honey); -webkit-text-stroke: 12px var(--ink);
+      paint-order: stroke fill; text-shadow: 0 8px 0 var(--honey-d), 0 12px 0 var(--ink); }
+    #resultStats { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+    #resultStats div { background: #fff7e2; color: var(--ink); border: 3px solid var(--ink); border-radius: 14px; padding: 10px 18px; text-align: center; min-width: 140px; }
+    #resultStats span { display: block; font-size: 13px; color: #7a6a50; }
+    #resultStats b { font-size: 24px; }
+    #result .btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+    .big { font: 800 20px inherit; font-family: inherit; color: var(--ink); background: var(--honey); border: 4px solid var(--ink);
+      border-radius: 99px; padding: 10px 30px; cursor: pointer; box-shadow: 0 5px 0 var(--ink); }
+    .big.sub { background: #fff; }
+    .big:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+    #help { position: fixed; bottom: 14px; left: 14px; background: var(--panel); border-radius: 12px; padding: 8px 12px;
+      font-size: 12px; line-height: 1.9; }
+    @media (max-width: 900px) { #help { display: none; } }
+    #skills { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
+    .slot { position: relative; width: 108px; height: 62px; border-radius: 12px; background: var(--panel); border: 3px solid var(--honey);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 13px; font-weight: 800; overflow: hidden; }
+    .slot.locked { border-color: #555; color: #888; }
+    .slot.locked kbd { opacity: .4; }
+    .slot i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(0,0,0,.55); }
+    #prompt { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%) scale(.9); opacity: 0; transition: all .2s;
+      background: var(--honey); color: var(--ink); font-weight: 800; padding: 8px 18px; border-radius: 99px; border: 3px solid var(--ink); }
+    #prompt.show { opacity: 1; transform: translateX(-50%) scale(1); }
+    #toast { position: fixed; top: 22%; left: 50%; transform: translate(-50%, -10px); opacity: 0; transition: all .3s;
+      background: var(--panel); padding: 10px 22px; border-radius: 99px; font-weight: 800; font-size: 17px; white-space: nowrap; }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+    #wallhp { position: fixed; left: 0; top: 0; width: 170px; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none; }
+    #wallhp.show { opacity: 1; }
+    #wallhp b { font-size: 13px; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+    #wallhp span { display: block; font-size: 11px; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+    #wallhp .bar { height: 10px; }
+    #wallhp .bar i { background: linear-gradient(#ffe37a, #f0a020); transition: width .08s; }
+    #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+    .label { position: absolute; left: 0; top: 0; font-weight: 800; white-space: nowrap;
+      -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; will-change: transform; }
+    #banner { position: fixed; top: 30%; left: 50%; transform: translate(-50%, -50%) scale(0.6); opacity: 0;
+      font: 64px "Dela Gothic One", sans-serif; color: var(--honey); -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill;
+      transition: all 0.4s cubic-bezier(.2,1.6,.4,1); pointer-events: none; white-space: nowrap; }
+    #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+    #flash.go { animation: fl .5s ease-out; }
+    @keyframes fl { from { opacity: .9; } to { opacity: 0; } }
+
+    /* タイトル */
+    #title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      background: radial-gradient(ellipse at center, rgba(27,20,16,.15), rgba(27,20,16,.55)); transition: opacity .6s; }
+    #title.hide { opacity: 0; pointer-events: none; }
+    #title .logo { position: relative; font: clamp(64px, 13vw, 150px)/1 "Dela Gothic One", sans-serif; color: var(--honey);
+      -webkit-text-stroke: 14px var(--ink); paint-order: stroke fill; letter-spacing: .04em;
+      text-shadow: 0 10px 0 var(--honey-d), 0 14px 0 var(--ink); transform: rotate(-3deg); }
+    #title .sub { font-weight: 800; font-size: 20px; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+    #title .sub b { color: var(--teal); }
+    #startBtn { margin-top: 18px; font: 800 24px inherit; font-family: inherit; color: var(--ink); background: var(--honey);
+      border: 4px solid var(--ink); border-radius: 99px; padding: 12px 46px; cursor: pointer; box-shadow: 0 6px 0 var(--ink); }
+    #startBtn:hover { transform: translateY(-2px); }
+    #startBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--ink); }
+    #startBtn:focus-visible { outline: 4px solid #fff; outline-offset: 4px; }
+    #title .hint { font-size: 14px; opacity: .9; }
+
+    /* ショップ */
+    #shop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
+    #shop.show { display: flex; }
+    #shop .box { width: min(640px, 94vw); max-height: 86vh; display: flex; flex-direction: column; background: #fff7e2; color: var(--ink);
+      border: 4px solid var(--ink); border-radius: 20px; box-shadow: 0 8px 0 var(--ink); overflow: hidden; }
+    #shop header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--honey); border-bottom: 4px solid var(--ink); }
+    #shop header h2 { margin: 0; font: 26px "Dela Gothic One", sans-serif; flex: 1; }
+    #shop header .m { font-size: 22px; font-weight: 800; }
+    #shopClose { font: 800 16px inherit; font-family: inherit; border: 3px solid var(--ink); background: #fff; border-radius: 10px; padding: 6px 12px; cursor: pointer; }
+    #shop .tabs { display: flex; gap: 6px; padding: 12px 18px 0; }
+    #shop .tabs button { flex: 1; font: 800 16px inherit; font-family: inherit; padding: 10px; border: 3px solid var(--ink); border-bottom: 0;
+      border-radius: 12px 12px 0 0; background: #e9dcc0; cursor: pointer; color: var(--ink); }
+    #shop .tabs button.on { background: #fff; }
+    #shopBody { overflow-y: auto; background: #fff; margin: 0 18px 18px; border: 3px solid var(--ink); border-radius: 0 0 12px 12px; padding: 4px 12px; }
+    #shopBody .row { display: grid; grid-template-columns: minmax(0, 1fr) auto 120px; align-items: center; gap: 12px; padding: 10px 0;
+      border-bottom: 2px dashed #e3d6b8; }
+    #shopBody .info b { display: block; font-size: 17px; }
+    #shopBody .info small { color: #7a6a50; font-size: 13px; }
+    #shopBody .val { font-weight: 800; font-size: 15px; white-space: nowrap; }
+    #shopBody .val em { color: #d06a00; font-style: normal; }
+    #shopBody .row button { font: 800 15px inherit; font-family: inherit; height: 44px; border: 3px solid var(--ink); border-radius: 10px;
+      background: var(--honey); cursor: pointer; color: var(--ink); box-shadow: 0 3px 0 var(--ink); }
+    #shopBody .row button:disabled { background: #ddd; color: #888; box-shadow: none; cursor: default; }
+    #shopBody .row button:not(:disabled):active { transform: translateY(3px); box-shadow: none; }
+    #shopBody .row.lockedrow { opacity: 0.55; }
+    #shopBody .row.note { background: #fff3cf; margin: 6px -12px 0; padding: 10px 12px; }
+    #shopBody .reset { text-align: right; padding: 12px 0 6px; }
+    #shopBody .reset button { font: 13px inherit; font-family: inherit; background: none; border: 0; color: #a08a6a; text-decoration: underline; cursor: pointer; }
+    #shopBody .reset button.armed { color: #d03020; font-weight: 800; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="labels"></div>
+
+  <div class="hud">
+    <div id="status">
+      <div class="name">カベハカニ</div>
+      <div class="money"><span id="money">0</span><small>G</small></div>
+      <div class="line"><span>背中の残骸</span><span id="loadText">0 / 10</span></div>
+      <div class="bar"><i id="loadBar"></i></div>
+    </div>
+    <div id="objective">
+      <div class="t">目標</div>
+      <div id="objText"></div>
+      <div class="pips"><span>クリスタル</span><span id="crystals" style="display:flex;gap:4px;width:auto"></span></div>
+      <div class="pips"><span>仲間</span><span id="friends" style="display:flex;gap:4px;width:auto"></span></div>
+      <div class="pips"><span>母船修理</span><span id="repairs" style="display:flex;gap:4px;width:auto"></span></div>
+    </div>
+    <div id="mapwrap"><canvas id="minimap" width="400" height="400"></canvas><div id="areaName">母船の部屋</div></div>
+    <div id="help">
+      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動（横歩きが速い）<br />
+      <kbd>クリック</kbd>/<kbd>Space</kbd> パンチ<br />
+      <kbd>マウス</kbd> 視点<br />
+      <kbd>F</kbd> 調べる（母船・ホース・桶）<br />
+      <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> スキル / <kbd>4</kbd> 通信機でショップ<br />
+      <kbd>C</kbd> 長押し：ドローンで上空から見る
+    </div>
+    <div id="skills"></div>
+    <div id="lockHint" class="badge">クリックかキー入力でマウスを画面に固定します</div>
+    <div id="buff" class="badge">⚡ エビピリの電撃で加速中</div>
+    <div id="birdBadge" class="badge">ドローン鳥瞰中（C を離すと戻る）</div>
+    <div id="prompt"><kbd>F</kbd> <span id="promptText"></span></div>
+  </div>
+  <div id="wallhp"><b></b><div class="bar"><i></i></div><span></span></div>
+  <div id="toast"></div>
+    <div id="flash"></div>
+
+  <div id="shop">
+    <div class="box">
+      <header><h2>母船ショップ</h2><div class="m"><span id="shopMoney">0</span> G</div><button id="shopClose">閉じる</button></header>
+      <div class="tabs"><button data-act="tab" data-id="up" class="on">強化</button><button data-act="tab" data-id="skill">スキル</button><button data-act="tab" data-id="friend">仲間</button><button data-act="tab" data-id="ship">母船</button></div>
+      <div id="shopBody"></div>
+    </div>
+  </div>
+
+  <div id="result">
+    <h1>脱出成功！</h1>
+    <div id="resultStats"></div>
+    <div class="btns"><button id="continueBtn" class="big">母船の部屋に戻って続ける</button><button id="restartBtn" class="big sub">最初から遊ぶ</button></div>
+  </div>
+
+  <div id="title">
+    <div class="logo">ハニカベ</div>
+    <div class="sub">壁を殴ってクリスタルを集め、<b>カベハカニ</b>を脱出させよう</div>
+    <button id="startBtn">はじめる</button>
+    <div class="hint">クリック / Enter でスタート</div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
