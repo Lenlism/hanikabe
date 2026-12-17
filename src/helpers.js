@@ -505,7 +505,7 @@ export class Helpers {
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const b = this.beams[i];
       b.life -= dt;
-      b.m.material.opacity = Math.max(0, b.life / 0.35);
+      b.m.material.opacity = Math.max(0, b.life / b.max);
       b.m.scale.x = b.m.scale.z = 0.5 + Math.random();
       if (b.life <= 0) { this.scene.remove(b.m); b.m.material.dispose(); this.beams.splice(i, 1); }
     }
@@ -518,14 +518,14 @@ export class Helpers {
     this.shots.push({ m, from: from.clone(), to: to.clone(), t: 0, done });
   }
 
-  beam(from, to) {
+  beam(from, to, color = 0xfff06a, life = 0.35, width = 0.12) {
     const d = to.clone().sub(from);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, d.length(), 8, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xfff06a, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(width, width, d.length(), 8, 1, true),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.position.copy(from).addScaledVector(d, 0.5);
     m.quaternion.setFromUnitVectors(UP, d.normalize());
     this.scene.add(m);
-    this.beams.push({ m, life: 0.35 });
+    this.beams.push({ m, life, max: life });
   }
 }
 

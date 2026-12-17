@@ -2,6 +2,11 @@
 export class Sfx {
   constructor() {
     this.ctx = null;
+    this.volume = 0.7;
+  }
+  setVolume(v) {
+    this.volume = v;
+    if (this.master) this.master.gain.value = v * 0.7;
   }
   resume() {
     if (!this.ctx) {
@@ -9,7 +14,7 @@ export class Sfx {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.5;
+      this.master.gain.value = this.volume * 0.7;
       this.master.connect(this.ctx.destination);
       this.noiseBuf = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
@@ -74,6 +79,16 @@ export class Sfx {
   freeze() { this.#tone(1800, 2600, 0.25, 0.08, 'sine'); this.#noise(0.25, 6000, 1, 0.06, 'highpass'); }
   zap() { this.#noise(0.35, 3000, 2, 0.25, 'bandpass'); this.#tone(80, 1600, 0.2, 0.08, 'sawtooth'); }
   beam() { this.#tone(1400, 300, 0.35, 0.15, 'square'); this.#noise(0.3, 2000, 1, 0.2, 'bandpass'); }
+  /** 連鎖崩壊: 回数が増えるほど高い音 */
+  chain(n) {
+    const f = 330 * 2 ** (Math.min(n, 14) / 7);
+    this.#tone(f, f * 1.5, 0.16, 0.16, 'triangle');
+    this.#tone(f * 2, f * 2.2, 0.1, 0.06, 'square', 0.03);
+    this.#noise(0.2, 1800 + n * 200, 0.7, 0.25, 'bandpass');
+  }
+  talk() { this.#tone(820 + Math.random() * 200, 700, 0.05, 0.08, 'triangle'); }
+  click() { this.#tone(900, 1100, 0.05, 0.1, 'triangle'); }
+  reel(dur) { this.#tone(500, 1400, dur, 0.06, 'sawtooth'); this.#noise(dur, 3000, 3, 0.06, 'bandpass'); }
   fanfare() {
     [523, 659, 784, 1047].forEach((f, i) => this.#tone(f, f, 0.25, 0.2, 'triangle', i * 0.12));
   }

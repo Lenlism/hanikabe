@@ -13,8 +13,7 @@
     html, body { margin: 0; height: 100%; overflow: hidden; background: #9fd8e8; color: #fff;
       font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic", system-ui, sans-serif; user-select: none; }
     #app canvas { display: block; }
-    kbd { display: inline-block; background: #fff; color: var(--ink); border-radius: 5px; padding: 0 6px; font: 800 13px/20px inherit;
-      font-family: inherit; box-shadow: 0 2px 0 #9a8a70; margin: 0 2px; }
+    kbd { display: inline-block; background: #fff; color: var(--ink); border-radius: 5px; padding: 0 6px; font-family: inherit; font-weight: 800; font-size: 13px; line-height: 20px; box-shadow: 0 2px 0 #9a8a70; margin: 0 2px; }
 
     /* HUD */
     .hud { opacity: 0; transition: opacity .5s; pointer-events: none; }
@@ -41,8 +40,7 @@
     #crystals i.on { background: var(--c); }
     #repairs i { width: 16px; height: 12px; border-radius: 3px; background: #444; border: 2px solid #222; }
     #repairs i.on { background: var(--honey); }
-    #friends i { width: 20px; height: 20px; border-radius: 50%; background: #444; color: #888; font: 800 11px/20px inherit;
-      font-family: inherit; font-style: normal; text-align: center; border: 2px solid #222; }
+    #friends i { width: 20px; height: 20px; border-radius: 50%; background: #444; color: #888; font-family: inherit; font-weight: 800; font-size: 11px; line-height: 20px; font-style: normal; text-align: center; border: 2px solid #222; }
     #friends i.on { background: var(--c); color: var(--ink); }
     .badge { position: fixed; left: 50%; transform: translateX(-50%); font-weight: 800; padding: 4px 14px; border-radius: 99px;
       border: 3px solid var(--ink); opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -59,12 +57,27 @@
     #result.show { display: flex; }
     #result h1 { margin: 0; font: clamp(48px, 9vw, 96px)/1 "Dela Gothic One", sans-serif; color: var(--honey); -webkit-text-stroke: 12px var(--ink);
       paint-order: stroke fill; text-shadow: 0 8px 0 var(--honey-d), 0 12px 0 var(--ink); }
+    #result.true { background: linear-gradient(rgba(255,170,110,.35), rgba(60,30,40,.6)); }
+    #resultMsg { pointer-events: none; margin: 0; max-width: 760px; text-align: center; font-weight: 800; font-size: 17px; line-height: 1.8;
+      -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+    #resultMsg b { color: var(--honey); }
+    #resultCrew { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+    #resultCrew:empty { display: none; }
+    .crew { background: #fff7e2; color: var(--ink); border: 3px solid var(--ink); border-radius: 14px; padding: 8px 14px 10px; text-align: center;
+      min-width: 120px; animation: pop .5s backwards; }
+    .crew:nth-child(2) { animation-delay: .25s; } .crew:nth-child(3) { animation-delay: .5s; } .crew:nth-child(4) { animation-delay: .75s; }
+    @keyframes pop { from { transform: scale(.4); opacity: 0; } }
+    .crew i { display: block; margin: 0 auto 4px; width: 44px; height: 50px; background: var(--c); font: 24px/50px "Dela Gothic One", sans-serif; font-style: normal;
+      clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+    .crew b { display: block; font-size: 15px; }
+    .crew small { color: #7a6a50; font-size: 12px; }
+    #resultThanks { font: 22px "Dela Gothic One", sans-serif; color: #fff; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; letter-spacing: .08em; }
     #resultStats { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
     #resultStats div { background: #fff7e2; color: var(--ink); border: 3px solid var(--ink); border-radius: 14px; padding: 10px 18px; text-align: center; min-width: 140px; }
     #resultStats span { display: block; font-size: 13px; color: #7a6a50; }
     #resultStats b { font-size: 24px; }
     #result .btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
-    .big { font: 800 20px inherit; font-family: inherit; color: var(--ink); background: var(--honey); border: 4px solid var(--ink);
+    .big { font-family: inherit; font-weight: 800; font-size: 20px; color: var(--ink); background: var(--honey); border: 4px solid var(--ink);
       border-radius: 99px; padding: 10px 30px; cursor: pointer; box-shadow: 0 5px 0 var(--ink); }
     .big.sub { background: #fff; }
     .big:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
@@ -83,6 +96,13 @@
     #toast { position: fixed; top: 22%; left: 50%; transform: translate(-50%, -10px); opacity: 0; transition: all .3s;
       background: var(--panel); padding: 10px 22px; border-radius: 99px; font-weight: 800; font-size: 17px; white-space: nowrap; }
     #toast.show { opacity: 1; transform: translate(-50%, 0); }
+    #tubMark { position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 4px; background: var(--honey); color: var(--ink);
+      border: 3px solid var(--ink); border-radius: 99px; padding: 1px 10px 1px 6px; font-weight: 800; font-size: 13px; opacity: 0; transition: opacity .2s;
+      pointer-events: none; white-space: nowrap; }
+    #tubMark.show { opacity: .92; }
+    #tubMark i { display: none; width: 0; height: 0; border-left: 9px solid var(--ink); border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+    #tubMark.edge i { display: block; }
+    #tubMark span { font-size: 11px; opacity: .8; }
     #wallhp { position: fixed; left: 0; top: 0; width: 170px; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none; }
     #wallhp.show { opacity: 1; }
     #wallhp b { font-size: 13px; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
@@ -109,12 +129,67 @@
       text-shadow: 0 10px 0 var(--honey-d), 0 14px 0 var(--ink); transform: rotate(-3deg); }
     #title .sub { font-weight: 800; font-size: 20px; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
     #title .sub b { color: var(--teal); }
-    #startBtn { margin-top: 18px; font: 800 24px inherit; font-family: inherit; color: var(--ink); background: var(--honey);
-      border: 4px solid var(--ink); border-radius: 99px; padding: 12px 46px; cursor: pointer; box-shadow: 0 6px 0 var(--ink); }
-    #startBtn:hover { transform: translateY(-2px); }
-    #startBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--ink); }
-    #startBtn:focus-visible { outline: 4px solid #fff; outline-offset: 4px; }
-    #title .hint { font-size: 14px; opacity: .9; }
+    .tmenu { margin-top: 18px; display: flex; flex-direction: column; gap: 12px; align-items: stretch; min-width: 300px; }
+    .tbtn { font-family: inherit; font-weight: 800; font-size: 22px; color: var(--ink); background: #fff7e2;
+      border: 4px solid var(--ink); border-radius: 99px; padding: 10px 40px; cursor: pointer; box-shadow: 0 6px 0 var(--ink); }
+    .tbtn.main { background: var(--honey); font-size: 24px; }
+    .tbtn:hover:not(:disabled) { transform: translateY(-2px); }
+    .tbtn:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 var(--ink); }
+    .tbtn:disabled { opacity: .45; cursor: default; }
+    .tbtn:focus-visible { outline: 4px solid #fff; outline-offset: 4px; }
+
+    /* 会話 */
+    #talk { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 12px); width: min(680px, 92vw); opacity: 0; pointer-events: none;
+      background: #fff7e2; color: var(--ink); border: 4px solid var(--ink); border-radius: 18px; padding: 22px 22px 14px; box-shadow: 0 6px 0 var(--ink);
+      transition: opacity .2s, transform .2s; }
+    #talk.show { opacity: 1; transform: translate(-50%, 0); }
+    #talkName { position: absolute; top: -18px; left: 18px; font-weight: 800; font-size: 16px; padding: 3px 14px; border-radius: 99px;
+      border: 3px solid var(--ink); color: var(--ink); }
+    #talkText { font-size: 19px; font-weight: 800; line-height: 1.6; min-height: 3.2em; }
+    #talk .next { text-align: right; font-size: 12px; color: #8a7a60; }
+
+    /* ポーズ・設定 */
+    #menu { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(20,14,10,.55); z-index: 20; }
+    #menu.show { display: flex; }
+    #menu .box { width: min(640px, 94vw); max-height: 88vh; display: flex; flex-direction: column; background: #fff7e2; color: var(--ink);
+      border: 4px solid var(--ink); border-radius: 20px; box-shadow: 0 8px 0 var(--ink); overflow: hidden; }
+    #menu header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--honey); border-bottom: 4px solid var(--ink); }
+    #menu header h2 { margin: 0; font: 26px "Dela Gothic One", sans-serif; flex: 1; }
+    #menuBack { font-family: inherit; font-weight: 800; font-size: 16px; border: 3px solid var(--ink); background: #fff; border-radius: 10px; padding: 6px 12px; cursor: pointer; }
+    #menuBody { overflow-y: auto; padding: 16px 18px 20px; }
+    .menuList { display: flex; flex-direction: column; gap: 14px; align-items: stretch; padding: 6px 60px; }
+    .menuNote { text-align: center; font-size: 13px; color: #8a7a60; margin: 4px 0 0; }
+    .mtabs { display: flex; gap: 6px; }
+    .mtabs button { flex: 1; font-family: inherit; font-weight: 800; font-size: 15px; padding: 9px 4px; border: 3px solid var(--ink); border-bottom: 0;
+      border-radius: 12px 12px 0 0; background: #e9dcc0; cursor: pointer; color: var(--ink); }
+    .mtabs button.on { background: #fff; }
+    .slist { background: #fff; border: 3px solid var(--ink); border-radius: 0 0 12px 12px; padding: 4px 14px 10px; }
+    .srow { display: grid; grid-template-columns: minmax(0, 1fr) 210px 62px; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 2px dashed #e3d6b8; }
+    .srow.key { padding: 6px 0; }
+    .sl b { display: block; font-size: 16px; }
+    .sl small { color: #7a6a50; font-size: 12px; }
+    .sv { font-weight: 800; text-align: right; }
+    .srow input[type=range] { width: 100%; accent-color: #e08a10; }
+    .tog, .kbtn, .seg button { font-family: inherit; font-weight: 800; font-size: 15px; height: 38px; border: 3px solid var(--ink); border-radius: 10px;
+      background: #eee3c8; cursor: pointer; color: var(--ink); padding: 0 12px; }
+    .tog.on, .seg button.on { background: var(--honey); }
+    .kbtn { background: #fff; }
+    .kbtn.wait { background: #ffe9a0; font-size: 13px; }
+    .tog.danger { background: #ffd9d2; }
+    .tog.danger.armed { background: #e8503a; color: #fff; }
+    .seg { display: flex; gap: 6px; }
+    .seg button { flex: 1; }
+    .sfoot { text-align: right; padding-top: 12px; }
+    .chars { display: flex; flex-direction: column; gap: 12px; }
+    .char { display: flex; gap: 14px; background: #fff; border: 3px solid var(--ink); border-radius: 14px; padding: 12px 14px; }
+    .char .face { flex: none; width: 64px; height: 72px; background: var(--c); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+      display: flex; align-items: center; justify-content: center; font: 30px "Dela Gothic One", sans-serif; color: var(--ink); }
+    .char.unknown .face { background: #bbb; }
+    .char.unknown { opacity: .7; }
+    .cinfo b { font-size: 19px; }
+    .cinfo small { margin-left: 8px; color: #7a6a50; font-weight: 800; }
+    .cinfo p { margin: 6px 0 0; font-size: 14px; line-height: 1.6; }
+    .cinfo p.like { color: #a0703a; font-size: 13px; }
 
     /* ショップ */
     #shop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
@@ -124,9 +199,9 @@
     #shop header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--honey); border-bottom: 4px solid var(--ink); }
     #shop header h2 { margin: 0; font: 26px "Dela Gothic One", sans-serif; flex: 1; }
     #shop header .m { font-size: 22px; font-weight: 800; }
-    #shopClose { font: 800 16px inherit; font-family: inherit; border: 3px solid var(--ink); background: #fff; border-radius: 10px; padding: 6px 12px; cursor: pointer; }
+    #shopClose { font-family: inherit; font-weight: 800; font-size: 16px; border: 3px solid var(--ink); background: #fff; border-radius: 10px; padding: 6px 12px; cursor: pointer; }
     #shop .tabs { display: flex; gap: 6px; padding: 12px 18px 0; }
-    #shop .tabs button { flex: 1; font: 800 16px inherit; font-family: inherit; padding: 10px; border: 3px solid var(--ink); border-bottom: 0;
+    #shop .tabs button { flex: 1; font-family: inherit; font-weight: 800; font-size: 16px; padding: 10px; border: 3px solid var(--ink); border-bottom: 0;
       border-radius: 12px 12px 0 0; background: #e9dcc0; cursor: pointer; color: var(--ink); }
     #shop .tabs button.on { background: #fff; }
     #shopBody { overflow-y: auto; background: #fff; margin: 0 18px 18px; border: 3px solid var(--ink); border-radius: 0 0 12px 12px; padding: 4px 12px; }
@@ -136,14 +211,14 @@
     #shopBody .info small { color: #7a6a50; font-size: 13px; }
     #shopBody .val { font-weight: 800; font-size: 15px; white-space: nowrap; }
     #shopBody .val em { color: #d06a00; font-style: normal; }
-    #shopBody .row button { font: 800 15px inherit; font-family: inherit; height: 44px; border: 3px solid var(--ink); border-radius: 10px;
+    #shopBody .row button { font-family: inherit; font-weight: 800; font-size: 15px; height: 44px; border: 3px solid var(--ink); border-radius: 10px;
       background: var(--honey); cursor: pointer; color: var(--ink); box-shadow: 0 3px 0 var(--ink); }
     #shopBody .row button:disabled { background: #ddd; color: #888; box-shadow: none; cursor: default; }
     #shopBody .row button:not(:disabled):active { transform: translateY(3px); box-shadow: none; }
     #shopBody .row.lockedrow { opacity: 0.55; }
     #shopBody .row.note { background: #fff3cf; margin: 6px -12px 0; padding: 10px 12px; }
     #shopBody .reset { text-align: right; padding: 12px 0 6px; }
-    #shopBody .reset button { font: 13px inherit; font-family: inherit; background: none; border: 0; color: #a08a6a; text-decoration: underline; cursor: pointer; }
+    #shopBody .reset button { font-family: inherit; font-size: 13px; background: none; border: 0; color: #a08a6a; text-decoration: underline; cursor: pointer; }
     #shopBody .reset button.armed { color: #d03020; font-weight: 800; }
   </style>
 </head>
@@ -166,20 +241,14 @@
       <div class="pips"><span>母船修理</span><span id="repairs" style="display:flex;gap:4px;width:auto"></span></div>
     </div>
     <div id="mapwrap"><canvas id="minimap" width="400" height="400"></canvas><div id="areaName">母船の部屋</div></div>
-    <div id="help">
-      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動（横歩きが速い）<br />
-      <kbd>クリック</kbd>/<kbd>Space</kbd> パンチ<br />
-      <kbd>マウス</kbd> 視点<br />
-      <kbd>F</kbd> 調べる（母船・ホース・桶）<br />
-      <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> スキル / <kbd>4</kbd> 通信機でショップ<br />
-      <kbd>C</kbd> 長押し：ドローンで上空から見る
-    </div>
+    <div id="help"></div>
     <div id="skills"></div>
     <div id="lockHint" class="badge">クリックかキー入力でマウスを画面に固定します</div>
     <div id="buff" class="badge">⚡ エビピリの電撃で加速中</div>
     <div id="birdBadge" class="badge">ドローン鳥瞰中（C を離すと戻る）</div>
-    <div id="prompt"><kbd>F</kbd> <span id="promptText"></span></div>
+    <div id="prompt"><kbd id="promptKey">F</kbd> <span id="promptText"></span></div>
   </div>
+  <div id="tubMark"><i></i><b>桶</b><span></span></div>
   <div id="wallhp"><b></b><div class="bar"><i></i></div><span></span></div>
   <div id="toast"></div>
     <div id="flash"></div>
@@ -192,17 +261,32 @@
     </div>
   </div>
 
+  <div id="talk"><div id="talkName"></div><div id="talkText"></div><div class="next">クリック / 調べるキーで次へ</div></div>
+
+  <div id="menu">
+    <div class="box">
+      <header><h2 id="menuTitle">ポーズ</h2><button id="menuBack">ゲームに戻る</button></header>
+      <div id="menuBody"></div>
+    </div>
+  </div>
+
   <div id="result">
-    <h1>脱出成功！</h1>
+    <h1 id="resultTitle">脱出成功！</h1>
+    <p id="resultMsg"></p>
+    <div id="resultCrew"></div>
     <div id="resultStats"></div>
+    <div id="resultThanks">THANK YOU FOR PLAYING!</div>
     <div class="btns"><button id="continueBtn" class="big">母船の部屋に戻って続ける</button><button id="restartBtn" class="big sub">最初から遊ぶ</button></div>
   </div>
 
   <div id="title">
     <div class="logo">ハニカベ</div>
     <div class="sub">壁を殴ってクリスタルを集め、<b>カベハカニ</b>を脱出させよう</div>
-    <button id="startBtn">はじめる</button>
-    <div class="hint">クリック / Enter でスタート</div>
+    <div class="tmenu">
+      <button id="newBtn" class="tbtn">はじめから</button>
+      <button id="contBtn" class="tbtn">つづきから</button>
+      <button id="setBtn" class="tbtn">設定</button>
+    </div>
   </div>
 
   <script type="module" src="/src/main.js"></script>

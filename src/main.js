@@ -9,6 +9,9 @@ import { Minimap } from './minimap.js';
 import { UPGRADES, SKILLS, REPAIRS, HELPER_UPS, Shop } from './shop.js';
 import { Drone } from './drone.js';
 import { Helpers, HELPERS } from './helpers.js';
+import { settings, actionOf, keyLabel } from './settings.js';
+import { Menu, CHARS } from './menu.js';
+import { Talks } from './talk.js';
 
 // ---- 基本セットアップ ----------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -65,7 +68,10 @@ const state = {
   helpers: {},
   hlv: {},
   playTime: 0,
+  layout: 2,       // ステージの形の版 (変わったらステージの壁を元に戻す)
+  trueEnd: false,
 };
+let layoutReset = false;
 const hstat = (id) => { const u = HELPER_UPS.find((x) => x.id === id); return u.val(state.hlv[id] || 0); };
 const stat = (id) => UPGRADES.find((u) => u.id === id).val(state.lv[id]);
 const crystalCount = () => Object.keys(state.crystals).length;
@@ -78,6 +84,15 @@ function load() {
   try {
     const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (!d) return false;
+    if ((d.layout || 1) < 2) {
+      // ステージが広くなった: 壁の並びが変わるので、ステージの壁は元に戻す (お金・強化などはそのまま)
+      d.broken = (d.broken || []).filter((id) => id.startsWith('hub:'));
+      d.seen = {};
+      d.layout = 2;
+      layoutReset = true;
+    }
+    // 帰巣ホースは残骸レーダーに置き換え (買っていた人はそのまま使える)
+    if (d.skills?.home) { d.skills.radar = true; delete d.skills.home; }
     Object.assign(state.lv, d.lv || {});
     Object.assign(state, { ...d, lv: state.lv });
     return true;
@@ -94,44 +109,54 @@ ship.setRepair(state.repair);
 for (const h of helpers.list) if (state.helpers?.[h.id]) helpers.restore(h);
 
 // ---- 入力 ---------------------------------------------------------------
-const keys = new Set();
+const keys = new Set();   // 押されている操作 (settings.js の ACTIONS の id)
 let punchHeld = false;
-let mouseSens = 1;
 let birdHeld = false;
 let camYaw = 0, camPitch = 0.42, camDist = 11;
 let viewOffset = 0; // デバッグ: カメラだけ回り込む
 let dragging = false, lastX = 0, lastY = 0;
-let mode = 'title';  // title | travel | play | shop | ending | result
+let mode = 'title';  // title | travel | play | shop | talk | pause | ending | result
 setInterval(() => mode !== 'title' && save(), 5000);
+const held = (id) => keys.has(id);
 
 addEventListener('keydown', (e) => {
   sfx.resume();
+  if (e.code === 'Escape') { e.preventDefault(); onEscape(); return; }
   if (mode === 'title') {
-    if (e.code === 'Enter' || e.code === 'Space') startGame();
+    if (!menu.isOpen && (e.code === 'Enter' || e.code === 'Space')) startGame();
     return;
   }
-  if (mode === 'shop' && (e.code === 'KeyF' || e.code === 'Escape' || e.code === 'Digit4')) { closeShop(); return; }
+  if (menu.isOpen || mode === 'pause' || mode === 'result') return;
+  const act = actionOf(e.code);
+  if (act === 'punch' || act === 'dash' || e.code === 'Tab') e.preventDefault();
+  if (mode === 'shop') { if (!e.repeat && (act === 'interact' || act === 'skill4')) closeShop(); return; }
+  if (mode === 'talk') { if (!e.repeat && (act === 'interact' || act === 'punch')) advanceTalk(); return; }
   if (mode !== 'play') return;
-  if (e.code !== 'Escape') lockPointer(); // Esc で外れても次のキー入力で自動的に戻す
-  keys.add(e.code);
-  if (e.code === 'KeyF') interact();
-  if (e.code === 'KeyC') birdHeld = true;
-  if (e.code === 'Space' || e.code === 'KeyJ') { punchHeld = true; e.preventDefault(); }
-  const sk = SKILLS.find((s) => s.key && `Digit${s.key}` === e.code);
-  if (sk) useSkill(sk.id);
+  if (act !== 'interact' && act !== 'skill4') lockPointer(); // 固定が外れていても次のキー入力で戻す (画面を開く操作では固定しない)
+  if (!act) return;
+  keys.add(act);
+  if (act === 'bird') birdHeld = true;
+  if (act === 'punch') punchHeld = true;
+  if (e.repeat) return;
+  if (act === 'interact') interact();
+  if (act === 'dash') tryDash();
+  const m = /^skill(\d)$/.exec(act);
+  if (m) { const sk = SKILLS.find((x) => x.key === m[1]); if (sk) useSkill(sk.id); }
 });
 addEventListener('keyup', (e) => {
-  if (e.code === 'KeyC') birdHeld = false;
-  keys.delete(e.code);
-  if (e.code === 'Space' || e.code === 'KeyJ') punchHeld = false;
+  const act = actionOf(e.code);
+  if (!act) return;
+  keys.delete(act);
+  if (act === 'bird') birdHeld = false;
+  if (act === 'punch') punchHeld = false;
 });
 addEventListener('blur', () => { keys.clear(); punchHeld = false; birdHeld = false; });
 const canvas = renderer.domElement;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-// マウスで視点操作 (クリックでポインタロック、Escで解除)
-// ロックが外れていても、マウスを動かすだけで視点は回る (ロックは画面端で止まらないための補助)
+// マウスで視点操作。クリックで画面に固定し、Esc (固定が外れた時) はポーズ。
+// 固定されていない時も、マウスを動かすだけで視点は回る。
 const locked = () => document.pointerLockElement === canvas;
-let lockEver = false, lockErrors = 0, lockReqT = 0;
+let lockEver = false, lockErrors = 0, lockReqT = 0, quietUnlock = false, escIgnoreUntil = 0;
 function lockPointer() {
   if (locked() || !canvas.requestPointerLock || lockFailed) return;
   const now = performance.now();
@@ -139,10 +164,23 @@ function lockPointer() {
   lockReqT = now;
   try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch {}
 }
-function unlockPointer() { if (locked()) document.exitPointerLock(); }
+/** ゲーム側から固定を外す (ポーズにはしない) */
+function unlockPointer() { if (locked()) { quietUnlock = true; document.exitPointerLock(); } }
 let lockFailed = false;
 document.addEventListener('pointerlockchange', () => {
-  if (locked()) { lockEver = true; lockErrors = 0; } else punchHeld = false;
+  if (locked()) {
+    lockEver = true; lockErrors = 0;
+    // 固定の要求が遅れて通った時、ショップやエンディング中なら外す (カーソルが使えなくなるのを防ぐ)
+    if (mode !== 'play' && mode !== 'travel') unlockPointer();
+    return;
+  }
+  punchHeld = false;
+  // Esc などでブラウザが固定を外した → ポーズメニュー
+  if (!quietUnlock && (mode === 'play' || mode === 'travel' || mode === 'talk')) {
+    openPause();
+    escIgnoreUntil = performance.now() + 300; // 同じ Esc でメニューがすぐ閉じないように
+  }
+  quietUnlock = false;
 });
 document.addEventListener('pointerlockerror', () => {
   // 一度も固定できないまま失敗が続く時は、固定なしで遊ぶ (マウス移動だけで視点が回る)
@@ -151,8 +189,9 @@ document.addEventListener('pointerlockerror', () => {
   toast('この画面ではマウスを固定できないため、固定なしで視点を動かします');
 });
 canvas.addEventListener('mousedown', (e) => {
-  if (mode === 'play' && e.button === 0 && !locked()) lockPointer();
   sfx.resume();
+  if (mode === 'talk' && e.button === 0) { advanceTalk(); return; }
+  if (mode === 'play' && e.button === 0 && !locked()) lockPointer();
   if (e.button === 0 && mode === 'play') punchHeld = true;
   if (e.button === 2) { dragging = true; lastX = e.clientX; lastY = e.clientY; }
 });
@@ -160,27 +199,85 @@ addEventListener('mouseup', (e) => {
   if (e.button === 0) punchHeld = false;
   if (e.button === 2) dragging = false;
 });
+function turnCamera(dx, dy) {
+  const k = settings.sens;
+  camYaw -= dx * 0.0028 * k;
+  camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0022 * k * (settings.invertY ? -1 : 1), 0.05, 1.25);
+}
 addEventListener('mousemove', (e) => {
-  if (locked()) {
-    camYaw -= e.movementX * 0.0028 * mouseSens;
-    camPitch = THREE.MathUtils.clamp(camPitch + e.movementY * 0.0022 * mouseSens, 0.05, 1.25);
-    return;
-  }
+  if (locked()) { turnCamera(e.movementX, e.movementY); return; }
   if (mode !== 'play' && mode !== 'travel' && !dragging) return;
   // 固定されていない時もマウスの動きで視点を回す
   const dx = e.movementX ?? e.clientX - lastX, dy = e.movementY ?? e.clientY - lastY;
   lastX = e.clientX; lastY = e.clientY;
   if (Math.abs(dx) > 200 || Math.abs(dy) > 200) return; // 画面外から戻った時の跳びを無視
-  camYaw -= dx * 0.0028 * mouseSens;
-  camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0022 * mouseSens, 0.05, 1.25);
+  turnCamera(dx, dy);
 });
 canvas.addEventListener('wheel', (e) => {
   camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.01, 6, 22);
 }, { passive: true });
 
+// ---- ポーズ・メニュー -----------------------------------------------------
+let pauseFrom = 'play';
+const menu = new Menu({
+  onResume: resume,
+  onTitle: () => { save(); location.reload(); },
+  onApply: applySettings,
+  onDeleteSave: () => { try { localStorage.removeItem(SAVE_KEY); } catch {} location.reload(); },
+  known: () => state.helpers,
+  sfx: () => sfx.click(),
+});
+function onEscape() {
+  if (performance.now() < escIgnoreUntil) return;
+  if (menu.isOpen) { menu.back(); return; }
+  if (mode === 'shop') { closeShop(); return; }
+  if (mode === 'talk') { endTalk(); return; }
+  if (mode === 'play' || mode === 'travel') openPause();
+}
+function openPause() {
+  if (mode === 'pause') return;
+  pauseFrom = mode === 'talk' ? 'play' : mode;
+  if (mode === 'talk') endTalk();
+  mode = 'pause';
+  keys.clear(); punchHeld = false; birdHeld = false;
+  unlockPointer();
+  menu.open('pause', 'pause');
+  document.body.classList.add('paused');
+}
+function resume() {
+  menu.close();
+  document.body.classList.remove('paused');
+  mode = pauseFrom;
+  lockPointer();
+}
+
+function applySettings() {
+  const pr = settings.quality === 'low' ? 0.6 : settings.quality === 'mid' ? 1 : Math.min(devicePixelRatio, 2);
+  renderer.setPixelRatio(pr);
+  renderer.setSize(innerWidth, innerHeight);
+  sun.castShadow = settings.shadows;
+  camera.fov = settings.fov;
+  camera.updateProjectionMatrix();
+  sfx.setVolume(settings.volume);
+  renderHelp();
+  renderSkillBar();
+  $('promptKey').textContent = keyLabel(settings.keys.interact);
+  $('birdBadge').textContent = `ドローン鳥瞰中（${keyLabel(settings.keys.bird)} を離すと戻る）`;
+}
+function renderHelp() {
+  const K = (id) => `<kbd>${keyLabel(settings.keys[id])}</kbd>`;
+  $('help').innerHTML = `${K('up')}${K('left')}${K('down')}${K('right')} 移動（横歩きが速い）<br />
+    <kbd>クリック</kbd>/${K('punch')} パンチ${state.lv.dash ? ` / ${K('dash')} ダッシュ` : ''}<br />
+    <kbd>マウス</kbd> 視点 / <kbd>Esc</kbd> ポーズ<br />
+    ${K('interact')} 調べる・仲間と話す<br />
+    ${K('skill1')}${K('skill2')}${K('skill3')} スキル / ${K('skill4')} 通信機<br />
+    ${K('bird')} 長押し：ドローンで上空から見る`;
+}
+
 // ---- エリア切り替え -------------------------------------------------------
 function switchArea(id) {
   world.setArea(id);
+  chainQ.length = 0;
   scene.background.setHex(world.cur.bg);
   scene.fog.color.setHex(world.cur.bg);
   $('areaName').textContent = world.cur.name;
@@ -194,15 +291,28 @@ function switchArea(id) {
 const tr = { phase: '', t: 0 };
 const easeIn = (t) => t * t;
 
-$('startBtn').textContent = hasSave ? 'つづきから' : 'はじめる';
-$('startBtn').addEventListener('click', () => { sfx.resume(); lockPointer(); startGame(); });
+// ---- タイトル -------------------------------------------------------------
+$('contBtn').disabled = !hasSave;
+if (hasSave) $('contBtn').classList.add('main'); else $('newBtn').classList.add('main');
+let newArmed = false;
+$('newBtn').addEventListener('click', () => {
+  sfx.resume(); sfx.click();
+  if (!hasSave) { lockPointer(); startGame(); return; }
+  if (!newArmed) { newArmed = true; $('newBtn').textContent = 'セーブを消して始める？（もう一度押す）'; return; }
+  try { localStorage.removeItem(SAVE_KEY); sessionStorage.setItem('hanikabe-autostart', '1'); } catch {}
+  location.reload();
+});
+$('contBtn').addEventListener('click', () => { sfx.resume(); sfx.click(); lockPointer(); startGame(); });
+$('setBtn').addEventListener('click', () => { sfx.resume(); sfx.click(); menu.open('settings', 'title'); });
 
 function startGame() {
   if (mode !== 'title') return;
+  menu.close();
   $('title').classList.add('hide');
   document.body.classList.add('playing');
   switchArea('hub');
   spawnFromShip();
+  if (layoutReset) setTimeout(() => toast('ステージが広くなったので、ステージの壁が元に戻りました（お金・強化はそのまま）'), 1500);
 }
 
 function spawnFromShip() {
@@ -300,7 +410,7 @@ const tmp = new THREE.Vector3();
 const fwd = new THREE.Vector3();
 let hpWall = null, hpTimer = 0, solidMsgT = 0;
 
-function hitWall(wall, dmg, crit, at, dir) {
+function hitWall(wall, dmg, crit, at, dir, depth = 0) {
   const T = TIERS[wall.tier];
   if (T.solid) {
     sfx.clank();
@@ -313,7 +423,7 @@ function hitWall(wall, dmg, crit, at, dir) {
   }
   if (wall.frozenT > 0) dmg *= 2; // 凍った壁は2倍
   const destroyed = world.damage(wall, dmg);
-  fx.damageNumber(at, dmg, crit);
+  if (settings.numbers) fx.damageNumber(at, dmg, crit);
   hpWall = wall; hpTimer = 2.5;
   if (!destroyed && Math.random() < 0.2) loot.spawn(at, wall.tier, 1, dir.clone().negate());
   if (destroyed) {
@@ -322,12 +432,96 @@ function hitWall(wall, dmg, crit, at, dir) {
     loot.spawn(new THREE.Vector3(wall.c.x, 1.6, wall.c.y), wall.tier, T.pieces, dir.clone().negate());
     fx.popup(new THREE.Vector3(wall.c.x, 3.6, wall.c.y), `${T.name} 撃破！`, '#ffe680', 30);
     sfx.crumble();
-    shake = 0.6;
-    hitstop = 0.12;
+    shake = Math.max(shake, depth ? 0.45 : 0.6);
+    hitstop = Math.max(hitstop, depth ? 0.05 : 0.12);
+    queueChain(wall, depth);
     if (wall.tier === T_TUT) { state.tutorialBroken = true; refreshObjective(true); }
+    else if (state.escaped) refreshObjective(false);
     save();
   }
   return destroyed;
+}
+
+// ---- 連鎖崩壊: 壊れた壁から、柱でつながる隣の壁へ衝撃が走る ----
+const chainQ = [];
+function queueChain(wall, depth) {
+  const chance = stat('chain');
+  if (chance <= 0 || depth >= stat('chainMax')) return;
+  const near = new Set();
+  for (const pl of wall.pillars || []) for (const w of pl.walls) {
+    if (w !== wall && w.alive && !TIERS[w.tier].solid && !chainQ.some((c) => c.w === w)) near.add(w);
+  }
+  let n = 0;
+  for (const w of [...near].sort(() => Math.random() - 0.5)) {
+    if (n >= 2) break; // 1枚から伸びるのは2本まで
+    if (Math.random() < chance) chainQ.push({ w, from: wall, depth: depth + 1, t: 0.13 + n++ * 0.09 });
+  }
+}
+function updateChain(dt) {
+  for (let i = chainQ.length - 1; i >= 0; i--) {
+    const c = chainQ[i];
+    if ((c.t -= dt) > 0) continue;
+    chainQ.splice(i, 1);
+    const w = c.w;
+    if (!w.alive || w.area !== world.cur) continue;
+    const from = wallMid(c.from), at = wallMid(w);
+    helpers.beam(from.setY(2.4), at.clone().setY(2.4), 0xffa63c, 0.3, 0.16);
+    fx.hitSpark(at, true);
+    fx.debris(at, at.clone().sub(from).setY(0).normalize(), 6, 0.16);
+    // ダメージはカベハカニのパンチ力しだい。連鎖が続くほど強くなる
+    // 連鎖ダメージ = 壊れた壁の最大体力 (同じ格の壁は必ず壊れ、上の格の壁は削るだけ)
+    const dmg = Math.max(1, Math.round(c.from.maxHp));
+    const hue = ['#ffd34a', '#ffaa3c', '#ff7a3c', '#ff4a6a', '#e05aff'][Math.min(4, Math.floor((c.depth - 1) / 2))];
+    fx.popup(at.clone().setY(4.2 + Math.min(c.depth, 8) * 0.15), `連鎖×${c.depth}！`, hue, 26 + Math.min(c.depth, 10) * 2.5);
+    sfx.chain(c.depth);
+    shake = Math.max(shake, 0.2 + Math.min(c.depth, 8) * 0.04);
+    hitWall(w, dmg, false, at, at.clone().sub(from).setY(0).normalize(), c.depth);
+  }
+  if (chainQ.length) updateHud();
+}
+
+// ---- ダッシュ ----
+const DASH_MAX = UPGRADES.find((u) => u.id === 'dash').max;
+let dashT = 0, dashCd = 0;
+const dashDir = new THREE.Vector3();
+function tryDash() {
+  if (!state.lv.dash) { toast('ダッシュは母船ショップの「強化」で習得できます'); sfx.error(); return; }
+  if (dashCd > 0 || dashT > 0) return;
+  const ml = new THREE.Vector3((held('left') ? 1 : 0) - (held('right') ? 1 : 0), 0, (held('up') ? 1 : 0) - (held('down') ? 1 : 0));
+  if (ml.lengthSq() < 0.01) ml.set(0, 0, 1);
+  dashDir.copy(ml.normalize()).applyAxisAngle(THREE.Object3D.DEFAULT_UP, crab.root.rotation.y);
+  dashT = 0.22;
+  dashCd = stat('dash');
+  sfx.whoosh(); sfx.hop();
+  crab.squash = 0.6;
+}
+
+// ---- 桶の目印: 画面内なら桶の上、画面外なら端に矢印 ----
+const tubEl = $('tubMark');
+const tubV = new THREE.Vector3();
+function updateTubMark() {
+  const area = world.cur;
+  if (!area.stage || (mode !== 'play' && mode !== 'talk') || drone.bird > 0.5) { tubEl.classList.remove('show'); return; }
+  const p = crab.root.position;
+  const dist = Math.hypot(area.tubPos.x - p.x, area.tubPos.z - p.z);
+  if (dist < 7) { tubEl.classList.remove('show'); return; }
+  tubV.copy(area.tubPos).setY(3.2).project(camera);
+  let x = tubV.x, y = tubV.y;
+  const behind = tubV.z > 1;
+  if (behind) { x = -x; y = -y; }
+  const out = behind || Math.abs(x) > 0.92 || Math.abs(y) > 0.86;
+  if (out) {
+    // 画面のふち (左の情報パネルと右上のミニマップを避けた枠) に寄せる
+    const xl = -0.42, xr = 0.55, yb = -0.62, yt = 0.7;
+    const kx = x < 0 ? x / xl : x / xr, ky = y < 0 ? y / yb : y / yt;
+    const k = Math.max(kx, ky) || 1;
+    x /= k; y /= k;
+  }
+  tubEl.classList.add('show');
+  tubEl.classList.toggle('edge', out);
+  tubEl.style.transform = `translate(${(x * 0.5 + 0.5) * innerWidth}px, ${(-y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -50%)`;
+  tubEl.querySelector('span').textContent = `${Math.round(dist)}m`;
+  tubEl.querySelector('i').style.transform = `rotate(${Math.atan2(-y, x)}rad)`;
 }
 
 function rollDamage(mul = 1) {
@@ -379,13 +573,44 @@ function useSkill(id) {
   if (!state.skills[id]) { toast(`「${sk.name}」は母船のショップで購入できます`); sfx.error(); return; }
   if ((cooldowns[id] || 0) > 0) { sfx.error(); return; }
   if (id === 'remote') { openShop(); return; }
-  if (id === 'home') {
-    if (world.cur.id === 'hub') { toast('もう母船の部屋にいます'); sfx.error(); return; }
-    travelTo('hub', false);
-  }
+  if (id === 'radar') startRadar();
   if (id === 'spin' && !crab.spin()) return;
   if (id === 'rush') { rushT = 5; fx.popup(crab.root.position.clone().setY(3.4), 'ハサミラッシュ！', '#ff9a3c', 30); sfx.buy(); }
   cooldowns[id] = sk.cd;
+}
+
+// ---- 残骸レーダー: 残っている残骸の上に光の柱を立てる ----
+const RADAR_MAX = 500;
+const radarBeams = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.18, 0.35, 30, 6, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0xfff27a, transparent: true, opacity: 0.45, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }),
+  RADAR_MAX);
+radarBeams.count = 0;
+radarBeams.frustumCulled = false;
+scene.add(radarBeams);
+let radarT = 0;
+const radarM = new THREE.Matrix4();
+function startRadar() {
+  radarT = 10;
+  fx.ring(crab.root.position, 14, 0xfff27a);
+  sfx.zap();
+  const n = loot.items.length;
+  toast(n ? `残骸レーダー：このエリアに残骸が ${n} 個` : '残骸レーダー：このエリアに残骸はない');
+}
+function updateRadar(dt) {
+  radarT = Math.max(0, radarT - dt);
+  minimap.radar = radarT;
+  if (radarT <= 0) { radarBeams.count = 0; return; }
+  let i = 0;
+  for (const it of loot.items) {
+    if (i >= RADAR_MAX) break;
+    const p = it.m.position;
+    radarM.makeTranslation(p.x, 15, p.z);
+    radarBeams.setMatrixAt(i++, radarM);
+  }
+  radarBeams.count = i;
+  radarBeams.instanceMatrix.needsUpdate = true;
+  radarBeams.material.opacity = Math.min(1, radarT) * (0.35 + Math.sin(performance.now() / 150) * 0.1);
 }
 
 // ---- 回収・納品・クリスタル --------------------------------------------------
@@ -525,7 +750,8 @@ function interactTarget() {
   const p = crab.root.position;
   if (world.cur.id === 'hub') {
     if (p.distanceTo(ship.pos) < ship.radius + 2.8) {
-      return readyToEscape() ? { kind: 'board', label: '母船に乗り込む' } : { kind: 'shop', label: '母船ショップ' };
+      return readyToEscape() ? { kind: 'board', label: '母船に乗り込む' }
+        : { kind: 'shop', label: state.escaped ? '母船ショップ（飛び立つ）' : '母船ショップ' };
     }
     if (state.hosesOpen) {
       for (const st of STAGES) {
@@ -536,6 +762,14 @@ function interactTarget() {
   } else if (p.distanceTo(world.cur.tubPos) < 3.8) {
     return { kind: 'back', label: 'ホースで母船へ戻る' };
   }
+  // 仲間に話しかける (ほかの操作より優先度は低い)
+  let best = null, bd = 3.4;
+  for (const h of helpers.active) {
+    if (!h.group.visible || h.areaId !== world.cur.id) continue;
+    const d = p.distanceTo(h.pos);
+    if (d < bd) { bd = d; best = h; }
+  }
+  if (best) return { kind: 'talk', h: best, label: `${best.def.name}と話す` };
   return null;
 }
 function interact() {
@@ -545,6 +779,63 @@ function interact() {
   if (t.kind === 'go') travelTo(t.id);
   if (t.kind === 'back') travelTo('hub');
   if (t.kind === 'board') startEnding();
+  if (t.kind === 'talk') startTalk(t.h);
+}
+
+// ---- 仲間との会話 ---------------------------------------------------------
+const talks = new Talks();
+let talk = null;
+function startTalk(h) {
+  mode = 'talk';
+  keys.clear(); punchHeld = false;
+  crab.velocity.set(0, 0, 0);
+  const s = {
+    crystals: state.crystals, hlv: state.hlv, lv: state.lv, broken: state.broken.length,
+    carriedFull: state.carried.length >= capacity(), ready: readyToEscape(), escaped: state.escaped,
+  };
+  talk = { h, pages: talks.next(h.id, s), i: 0, shown: 0 };
+  showTalkPage();
+}
+function showTalkPage() {
+  const [who] = talk.pages[talk.i];
+  const def = who === 'crab' ? { name: 'カベハカニ', color: '#14b0bf' } : talk.h.def;
+  $('talkName').textContent = def.name;
+  $('talkName').style.background = def.color;
+  $('talkText').textContent = '';
+  talk.shown = 0;
+  $('talk').classList.add('show');
+  sfx.talk();
+}
+function advanceTalk() {
+  if (!talk) return;
+  const text = talk.pages[talk.i][1];
+  if (talk.shown < text.length) { talk.shown = text.length; $('talkText').textContent = text; return; } // 文字送りを飛ばす
+  talk.i++;
+  if (talk.i >= talk.pages.length) endTalk(); else showTalkPage();
+}
+function endTalk() {
+  $('talk').classList.remove('show');
+  talk = null;
+  if (mode === 'talk') mode = 'play';
+}
+function updateTalk(dt) {
+  if (!talk) return;
+  const text = talk.pages[talk.i][1];
+  if (talk.shown < text.length) {
+    const before = Math.floor(talk.shown);
+    talk.shown = Math.min(text.length, talk.shown + dt * 38);
+    if (Math.floor(talk.shown) !== before) {
+      $('talkText').textContent = text.slice(0, Math.floor(talk.shown));
+      if (Math.floor(talk.shown) % 3 === 0) sfx.talk();
+    }
+  }
+  // 向かい合う
+  const h = talk.h, p = crab.root.position;
+  const toCrab = new THREE.Vector3(p.x - h.pos.x, 0, p.z - h.pos.z);
+  h.face(dt, toCrab);
+  h.animate(dt, 0);
+  const yaw = Math.atan2(-toCrab.x, -toCrab.z);
+  crab.root.rotation.y += Math.atan2(Math.sin(yaw - crab.root.rotation.y), Math.cos(yaw - crab.root.rotation.y)) * (1 - Math.exp(-dt * 8));
 }
 
 // ---- ショップ -------------------------------------------------------------
@@ -558,10 +849,15 @@ const shop = new Shop(state, {
       refreshObjective(true);
     }
     if (what === 'help') helperCtx.applyUps();
-    save(); renderSkillBar(); updateHud();
+    save(); renderSkillBar(); renderHelp(); updateHud();
   },
   onFail: () => sfx.error(),
-  onReset: () => { try { localStorage.removeItem(SAVE_KEY); } catch {} location.reload(); },
+  canFly: () => {
+    const left = world.wallsLeft;
+    const near = world.cur.id === 'hub' && crab.root.position.distanceTo(ship.pos) < ship.radius + 4;
+    return { ok: state.escaped && near, left, why: '母船のそばでショップを開いたときに飛び立てます' };
+  },
+  onFly: () => { closeShop(); startEnding(); },
 });
 function openShop() { keys.clear(); punchHeld = false; unlockPointer(); shop.open(); mode = 'shop'; }
 function closeShop() { shop.close(); mode = 'play'; lockPointer(); }
@@ -569,10 +865,22 @@ $('shopClose').addEventListener('click', closeShop);
 
 // ---- エンディング: 母船で突撃 ------------------------------------------------
 const en = { phase: '', t: 0 };
+const HATCH = new THREE.Vector3(0, 1.2, 3.0);
 function startEnding() {
   unlockPointer();
   mode = 'ending';
-  Object.assign(en, { phase: 'board', t: 0, from: crab.root.position.clone() });
+  // 仲間も一緒に乗り込む (近い順に)
+  const crew = helpers.active.filter((h) => h.group.visible && h.areaId === 'hub')
+    .sort((a, b) => a.pos.distanceTo(HATCH) - b.pos.distanceTo(HATCH));
+  let t0 = 0.2;
+  const list = crew.map((h) => {
+    const c = { h, from: h.pos.clone(), start: t0, dur: 0.55 + h.pos.distanceTo(HATCH) * 0.035 };
+    t0 += 0.35;
+    return c;
+  });
+  const left = world.wallsLeft;
+  const kind = left === 0 ? 'true' : state.escaped ? 'flight' : 'escape';
+  Object.assign(en, { phase: 'board', t: 0, from: crab.root.position.clone(), crew: list, crabStart: t0, kind, left });
   ship.hatchTarget = 1;
   keys.clear(); punchHeld = false;
   $('prompt').classList.remove('show');
@@ -583,12 +891,34 @@ function updateEnding(dt) {
   en.t += dt;
   const sp = ship.group.position;
   if (en.phase === 'board') {
-    const k = Math.min(1, en.t / 0.9);
-    const to = new THREE.Vector3(0, 1.2, 3.0);
-    crab.root.position.lerpVectors(en.from, to, k);
-    crab.root.position.y += Math.sin(k * Math.PI) * 2.5;
-    crab.root.scale.setScalar(1 - k * 0.5);
-    if (k >= 1) { crab.root.visible = false; crab.root.scale.setScalar(1); ship.hatchTarget = 0; en.phase = 'lift'; en.t = 0; sfx.hop(); }
+    // 仲間が順番に跳び乗り、最後にカベハカニ
+    for (const c of en.crew) {
+      const k = THREE.MathUtils.clamp((en.t - c.start) / c.dur, 0, 1);
+      if (k <= 0) { c.h.face(dt, HATCH.clone().sub(c.h.pos).setY(0)); c.h.animate(dt, 0); continue; }
+      if (!c.jumped) { c.jumped = true; sfx.hop(); }
+      if (!c.h.group.visible) continue;
+      c.h.pos.lerpVectors(c.from, HATCH, k);
+      c.h.pos.y += Math.sin(k * Math.PI) * 2.6;
+      c.h.group.scale.setScalar(1 - k * 0.5);
+      if (k >= 1) c.h.group.visible = false;
+    }
+    const k = THREE.MathUtils.clamp((en.t - en.crabStart) / 0.9, 0, 1);
+    if (k > 0) {
+      crab.root.position.lerpVectors(en.from, HATCH, k);
+      crab.root.position.y += Math.sin(k * Math.PI) * 2.5;
+      crab.root.scale.setScalar(1 - k * 0.5);
+    }
+    if (k >= 1) {
+      crab.root.visible = false; crab.root.scale.setScalar(1); ship.hatchTarget = 0; sfx.hop();
+      en.phase = 'reel'; en.t = 0;
+      sfx.reel(1.4);
+    }
+  } else if (en.phase === 'reel') {
+    // 飛び立つ前にホースを巻き取る
+    const k = Math.min(1, en.t / 1.4);
+    world.setHoseGrow(1 - k * k);
+    shake = Math.max(shake, 0.08);
+    if (k >= 1) { en.phase = 'lift'; en.t = 0; }
   } else if (en.phase === 'lift') {
     const k = Math.min(1, en.t / 1.6);
     sp.y = THREE.MathUtils.smoothstep(k, 0, 1) * 3;
@@ -619,31 +949,64 @@ function updateEnding(dt) {
     }
     if (sp.z < -30) { en.phase = 'fly'; en.t = 0; }
   } else if (en.phase === 'fly') {
+    // 崖の向こうへ
     sp.z -= dt * 40;
-    sp.y += dt * (6 + en.t * 10);
-    if (en.t > 2.2) showResult();
+    sp.y += dt * (6 + en.t * (en.kind === 'true' ? 4 : 10));
+    if (en.kind === 'true') {
+      // 夜明けの空へ
+      const k = Math.min(1, en.t / 5);
+      scene.background.lerpColors(HUB_SKY, DAWN, k);
+      scene.fog.color.copy(scene.background);
+      ship.body.rotation.z = Math.sin(en.t * 1.5) * 0.06;
+      if (en.t > 6.5) showResult(en.kind);
+    } else if (en.t > 2.6) showResult(en.kind);
   }
 }
+const HUB_SKY = new THREE.Color(0x9fd8e8), DAWN = new THREE.Color(0xffc08a);
 
-function showResult() {
+function showResult(kind = 'escape') {
   mode = 'result';
+  unlockPointer();
   state.escaped = true;
+  if (kind === 'true') state.trueEnd = true;
   save();
   const m = Math.floor(state.playTime / 60), s = Math.floor(state.playTime % 60);
+  const left = world.wallsLeft;
   $('resultStats').innerHTML = `
-    <div><span>壊した壁</span><b>${state.broken.length}</b></div>
+    <div><span>壊した壁</span><b>${state.broken.length.toLocaleString()}</b></div>
+    ${kind === 'true' ? '' : `<div><span>残りの壁</span><b>${left.toLocaleString()}</b></div>`}
     <div><span>稼いだお金</span><b>${state.totalEarned.toLocaleString()} G</b></div>
-    <div><span>プレイ時間</span><b>${m}分${String(s).padStart(2, '0')}秒</b></div>`;
+    <div><span>プレイ時間</span><b>${Math.floor(m / 60) ? `${Math.floor(m / 60)}時間` : ''}${m % 60}分${String(s).padStart(2, '0')}秒</b></div>`;
+  const title = { escape: '脱出成功！', flight: 'ひとっ飛び！', true: '真エンディング' }[kind];
+  const msg = {
+    escape: 'カベハカニたちは母船でラスト壁を突き破り、崖の向こうへ飛び出した！<br>……でも迷宮には、まだ壊していない壁が残っている。<b>すべての壁を壊してから飛び立つと……？</b>',
+    flight: `崖の向こうをひと回りして、母船の部屋に戻ってきた。<br>すべての壁を壊してから飛び立つと……？（残り ${left.toLocaleString()} 枚）`,
+    true: 'ハチの巣の迷宮から、壁という壁がすべて消えた。<br>もう閉じ込めるものは何もない。カベハカニと仲間たちを乗せた母船は、<br>夜明けの空を抜けて、なつかしい海へ帰っていった。',
+  }[kind];
+  $('resultTitle').textContent = title;
+  $('resultMsg').innerHTML = msg;
+  $('resultCrew').innerHTML = kind === 'true'
+    ? CHARS.filter((c) => c.always || state.helpers[c.id]).map((c) => `<div class="crew" style="--c:${c.color}"><i>${c.name[0]}</i><b>${c.name}</b><small>${c.role}</small></div>`).join('')
+    : '';
+  $('resultThanks').style.display = kind === 'true' ? '' : 'none';
+  $('continueBtn').textContent = '母船の部屋に戻る';
+  $('result').classList.toggle('true', kind === 'true');
   $('result').classList.add('show');
   sfx.fanfare();
+  if (kind === 'true') setTimeout(() => sfx.fanfare(), 700);
 }
 $('continueBtn').addEventListener('click', () => {
   lockPointer();
   $('result').classList.remove('show');
   ship.group.position.set(0, 0, 0);
   ship.glow = 0;
+  for (const h of helpers.list) h.group.scale.setScalar(1);
+  hoseGrowT = 0; // ホースをまた伸ばす
+  switchArea('hub'); // 空の色を戻す
   document.body.classList.add('playing');
   spawnFromShip();
+  refreshObjective(true);
+  setTimeout(() => toast('母船ショップの「母船」タブから、いつでも飛び立てます'), 1800);
 });
 $('restartBtn').addEventListener('click', () => { try { localStorage.removeItem(SAVE_KEY); } catch {} location.reload(); });
 
@@ -669,7 +1032,11 @@ function objectiveText() {
   if (crystalCount() < STAGES.length) return 'ホースでステージへ行き、クリスタルを探そう';
   if (state.repair < REPAIRS.length) return 'ショップの「母船」タブで母船を修理しよう';
   if (!state.escaped) return '母船に乗り込み、ラスト壁を突き破れ！';
-  return '脱出成功！ まだまだ壁を壊せます';
+  if (!state.trueEnd) {
+    const n = world.wallsLeft;
+    return n > 0 ? `すべての壁を壊して、母船で飛び立とう（残り ${n.toLocaleString()} 枚）` : 'すべての壁を壊した！ 母船ショップから飛び立とう';
+  }
+  return '真エンディング達成！ おつかれさま';
 }
 let lastObjective = '';
 function refreshObjective(pulse) {
@@ -684,12 +1051,12 @@ function refreshObjective(pulse) {
 }
 
 function renderSkillBar() {
-  $('skills').innerHTML = SKILLS.filter((s) => s.key).map((s) => `
+  $('skills').innerHTML = (state.lv.dash ? `<div class="slot" id="slot-dash"><kbd>${keyLabel(settings.keys.dash)}</kbd><span>ダッシュ</span><i></i></div>` : '') +
+    SKILLS.filter((s) => s.key).map((s) => `
     <div class="slot ${state.skills[s.id] ? '' : 'locked'}" id="slot-${s.id}">
-      <kbd>${s.key}</kbd><span>${s.name}</span><i></i>
+      <kbd>${keyLabel(settings.keys['skill' + s.key])}</kbd><span>${s.name}</span><i></i>
     </div>`).join('');
 }
-renderSkillBar();
 
 let toastTimer = 0;
 function toast(msg) {
@@ -704,6 +1071,7 @@ function flash() {
 }
 updateHud();
 refreshObjective(false);
+applySettings();
 
 // ---- メインループ -----------------------------------------------------------
 let hitstop = 0, shake = 0;
@@ -725,19 +1093,19 @@ function frame() {
   if (window.__game?.paused) dt = 0;
   const realDt = dt;
 
-  if (keys.has('KeyQ')) camYaw += dt * 2.2;
-  if (keys.has('KeyE')) camYaw -= dt * 2.2;
+  if (held('camL')) camYaw += dt * 2.2;
+  if (held('camR')) camYaw -= dt * 2.2;
   if (hitstop > 0) { hitstop -= dt; dt *= 0.05; }
-  if (mode === 'shop' || mode === 'result') dt = 0;
+  if (mode === 'shop' || mode === 'result' || mode === 'pause') dt = 0;
 
   const p = crab.root.position;
 
   if (mode === 'play') {
     state.playTime += dt;
     moveLocal.set(
-      (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0),
+      (held('left') ? 1 : 0) - (held('right') ? 1 : 0),
       0,
-      (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0)
+      (held('up') ? 1 : 0) - (held('down') ? 1 : 0)
     );
     if (moveLocal.lengthSq() > 1) moveLocal.normalize();
 
@@ -748,10 +1116,18 @@ function frame() {
     const punching = crab.punches.length > 0;
     const speed = (Math.abs(moveLocal.x) > 0.1 ? 6.5 : 4.2) * stat('move') * (punching ? 0.35 : 1) * (buffT > 0 ? buffK : 1);
     moveWorld.copy(moveLocal).applyAxisAngle(THREE.Object3D.DEFAULT_UP, crab.root.rotation.y).multiplyScalar(speed);
-    crab.velocity.lerp(moveWorld, 1 - Math.exp(-dt * 14));
-    p.addScaledVector(crab.velocity, dt);
+    if (dashT > 0) {
+      dashT -= dt;
+      crab.velocity.copy(dashDir).multiplyScalar(24 * stat('move'));
+      if (Math.random() < 0.6) fx.debris(p.clone().setY(0.3), dashDir.clone().negate(), 2, 0.12);
+    } else crab.velocity.lerp(moveWorld, 1 - Math.exp(-dt * 14));
+    // 速いときは細かく分けて動かし、壁をすり抜けないようにする
     const extra = world.cur.id === 'hub' ? [{ x: ship.pos.x, z: ship.pos.z, r: ship.radius }] : [];
-    world.collide(p, 1.25, extra);
+    const steps = Math.max(1, Math.ceil((crab.velocity.length() * dt) / 0.4));
+    for (let i = 0; i < steps; i++) {
+      p.addScaledVector(crab.velocity, dt / steps);
+      world.collide(p, 1.25, extra);
+    }
 
     crab.punchSpeed = stat('speed') * (rushT > 0 ? 2.5 : 1) * (buffT > 0 ? buffK : 1);
     if (punchHeld && crab.punch()) sfx.swing();
@@ -781,16 +1157,25 @@ function frame() {
   }
   if (mode === 'travel') updateTravel(dt);
   if (mode === 'ending') updateEnding(dt);
+  if (mode === 'talk') updateTalk(realDt);
+  updateChain(dt);
+  updateRadar(dt);
+  updateTubMark();
+  dashCd = Math.max(0, dashCd - dt);
+  // ダッシュ最大強化: 押しっぱなしで連続ダッシュ
+  if (mode === 'play' && held('dash') && state.lv.dash >= DASH_MAX && dashCd <= 0 && dashT <= 0) tryDash();
+  const dashEl = document.querySelector('#slot-dash i');
+  if (dashEl) dashEl.style.height = `${state.lv.dash ? (dashCd / stat('dash')) * 100 : 0}%`;
 
   if (mode !== 'title' && crab.root.visible) crab.update(dt, moveLocal);
   world.update(dt);
   ship.update(dt);
   fx.update(dt);
   helpers.update(dt, helperCtx, mode === 'play');
-  drone.update(realDt, p, camYaw, birdHeld && (mode === 'play' || mode === 'shop'));
+  drone.update(mode === 'pause' ? 0 : realDt, p, camYaw, birdHeld && (mode === 'play' || mode === 'shop' || mode === 'talk'));
   drone.group.visible = crab.root.visible && drone.bird < 0.4;
   buffT = Math.max(0, buffT - dt);
-  $('buff').classList.toggle('show', buffT > 0 && mode === 'play');
+  $('buff').classList.toggle('show', buffT > 0 && (mode === 'play' || mode === 'talk'));
   $('birdBadge').classList.toggle('show', drone.bird > 0.5);
   $('lockHint').classList.toggle('show', mode === 'play' && !locked() && !lockFailed);
   if (buffT > 0 && Math.random() < dt * 8) fx.hitSpark(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.4, 0.6 + Math.random() * 1.6, (Math.random() - 0.5) * 2.4)), true);
@@ -828,7 +1213,9 @@ function frame() {
     camera.position.set(Math.sin(titleT * 0.08) * 40, 30, Math.cos(titleT * 0.08) * 40);
     camera.lookAt(0, 0, 0);
   } else if (mode === 'ending' || mode === 'result') {
-    camera.position.lerp(tmp.set(15, 7, -3), 1 - Math.exp(-realDt * 3));
+    // 飛び立った後は母船を追いかける
+    if (en.phase === 'fly' || (mode === 'result' && ship.pos.z < -30)) camera.position.lerp(tmp.set(ship.pos.x + 14, ship.pos.y + 5, ship.pos.z + 26), 1 - Math.exp(-realDt * 2));
+    else camera.position.lerp(tmp.set(15, 7, -3), 1 - Math.exp(-realDt * 3));
     camera.lookAt(ship.pos.x, ship.pos.y + 2, ship.pos.z);
   } else if (mode === 'travel' && (tr.phase === 'climb' || tr.phase === 'slide')) {
     camTarget.copy(p).setY(p.y + 1.2);
@@ -853,8 +1240,8 @@ function frame() {
     scene.fog.far = 130 + k * 150;
   }
   if (shake > 0) {
-    shake = Math.max(0, shake - realDt * 2.5);
-    const a = shake * shake * 0.6;
+    if (mode !== 'pause') shake = Math.max(0, shake - realDt * 2.5);
+    const a = shake * shake * 0.6 * settings.shake;
     camera.position.x += (Math.random() - 0.5) * a;
     camera.position.y += (Math.random() - 0.5) * a;
   }
@@ -877,7 +1264,7 @@ const faded = new Set();
 const camDir = new THREE.Vector3();
 function fadeOccluders() {
   const now = new Set();
-  if ((mode === 'play' || mode === 'travel') && drone.bird < 0.3) {
+  if ((mode === 'play' || mode === 'travel' || mode === 'talk' || mode === 'pause') && drone.bird < 0.3) {
     const meshes = world.cur.walls.filter((w) => w.alive).map((w) => w.mesh);
     if (world.cur.id === 'hub') {
       for (const h of Object.values(world.hubHoses)) meshes.push(h.mesh);
@@ -891,7 +1278,7 @@ function fadeOccluders() {
     }
   }
   // 母船がカメラとカニの間にある・カメラが中に入る時は隠す
-  if (mode === 'play' || mode === 'travel') {
+  if (mode === 'play' || mode === 'travel' || mode === 'talk' || mode === 'pause') {
     const c = crab.root.position;
     const sp = ship.pos;
     const t = THREE.MathUtils.clamp(((sp.x - c.x) * (camera.position.x - c.x) + (sp.z - c.z) * (camera.position.z - c.z)) /
@@ -926,6 +1313,8 @@ function updateHpBar(dt) {
 }
 
 requestAnimationFrame(frame);
+// 「はじめから」でセーブを消した後はそのまま始める
+try { if (sessionStorage.getItem('hanikabe-autostart')) { sessionStorage.removeItem('hanikabe-autostart'); startGame(); } } catch {}
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -940,7 +1329,8 @@ window.__game = {
   simulate: (sec, dt = 0.05) => { for (let t = 0; t < sec; t += dt) { loot.update(dt, crab.root.position, 0, () => 0, () => {}); helpers.update(dt, helperCtx, true); world.update(dt); } },
   crab, world, ship, state, keys, loot, startGame, useSkill, travelTo, interact, updateHud, takeCrystal, startEnding,
   get mode() { return mode; },
-  get yaw() { return camYaw; }, openShop, closeShop, hstat,
+  get yaw() { return camYaw; }, openShop, closeShop, hstat, openPause, resume, menu, startTalk, advanceTalk, tryDash,
+  get talk() { return talk; }, en, showResult, get chainQ() { return chainQ; }, hitWall, settings,
   setPunch: (v) => (punchHeld = v), setYaw: (v) => (camYaw = v),
   setView: (v, d = camDist, pitch = camPitch) => { viewOffset = v; camDist = d; camPitch = pitch; },
 };

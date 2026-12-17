@@ -9,19 +9,23 @@ export const TIERS = [
   { name: '花崗岩壁', hp: 450,  value: 15,  pieces: 10, tint: 0x9fc6e0, chunk: 0x7fa8c8, map: '#80aad0' },
   { name: '紫晶壁',   hp: 1600, value: 60,  pieces: 12, tint: 0xc4a0f0, chunk: 0xa078e0, map: '#a880e8' },
   { name: '黒曜壁',   hp: 6000, value: 220, pieces: 14, tint: 0x6a5a80, chunk: 0x4a3c60, map: '#6a5890' },
+  { name: '星鉄壁',   hp: 24000, value: 850, pieces: 16, tint: 0x8fb0c0, chunk: 0x5f8090, map: '#7fa0b4' },
+  { name: '虹晶壁',   hp: 90000, value: 3200, pieces: 18, tint: 0xffb0d8, chunk: 0xff80c0, map: '#ff90c8' },
   { name: '外殻壁',   hp: Infinity, solid: true, tint: 0x5a6070, map: '#3a3e48' },
   { name: 'ラスト壁', hp: Infinity, solid: true, last: true, tint: 0xa04050, map: '#e04050' },
 ];
-export const T_TUT = 0, T_SOLID = 6, T_LAST = 7;
+export const T_TUT = 0, T_SOLID = 8, T_LAST = 9;
 
 export const STAGES = [
-  { id: 's1', name: '砂の巣', rings: 2, tiers: [1, 2, 2],    pick: 3,  bg: 0xf2dcb0, floor: '#dcc79a', crystal: 0x5ff0ff },
-  { id: 's2', name: '岩の巣', rings: 2, tiers: [2, 3, 3],    pick: 8,  bg: 0xb4cde0, floor: '#b9bab2', crystal: 0x6aff9a },
-  { id: 's3', name: '晶の巣', rings: 3, tiers: [3, 4, 4, 5], pick: 13, bg: 0xd6c2f2, floor: '#c9bcd8', crystal: 0xff74ec },
+  // tiers[i] = 内側から i 番目の輪の壁 (隣り合う部屋の内側の方で決まる)
+  { id: 's1', name: '砂の巣', rings: 3, tiers: [1, 1, 2, 2],          pick: 5,  bg: 0xf2dcb0, floor: '#dcc79a', crystal: 0x5ff0ff },
+  { id: 's2', name: '岩の巣', rings: 4, tiers: [2, 2, 3, 3, 4],       pick: 13, bg: 0xb4cde0, floor: '#b9bab2', crystal: 0x6aff9a },
+  { id: 's3', name: '晶の巣', rings: 5, tiers: [4, 4, 5, 5, 6, 7],    pick: 22, bg: 0xd6c2f2, floor: '#c9bcd8', crystal: 0xff74ec },
 ];
 
 const WALL_H = 3.6, WALL_T = 1.0, PILLAR_R = 0.85;
 export const HUB_R = 15;
+export const CLIFF_Z = -28;   // ラスト壁の先の崖のふち
 export const STAGE_R = 13;
 
 // ---- 手続き生成テクスチャ ---------------------------------------------
@@ -90,7 +94,7 @@ function makeWallTextures() {
   });
 }
 
-function floorTexture(color, hex) {
+function floorTexture(color, hex, rx = 0, ry = 0) {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d');
@@ -116,7 +120,7 @@ function floorTexture(color, hex) {
       g.stroke();
     }
   }
-  return canvasTex(c, hex ? 36 : 40, hex ? 36 : 40);
+  return canvasTex(c, rx || (hex ? 36 : 40), ry || rx || (hex ? 36 : 40));
 }
 
 export function labelTexture(lines, { w = 320, h = 150, bg = '#a8743f', fg = '#fff3c4' } = {}) {
@@ -228,6 +232,12 @@ export class World {
   }
 
   get walls() { return this.cur.walls; }
+  /** 壊せる壁のうち残っている数 (全エリア) */
+  get wallsLeft() {
+    let n = 0;
+    for (const a of Object.values(this.areas)) for (const w of a.walls) if (w.alive && !TIERS[w.tier].solid) n++;
+    return n;
+  }
   setArea(id) { this.cur = this.areas[id]; }
 
   // ---- 壁と柱 ----
@@ -255,7 +265,7 @@ export class World {
     const len = full - PILLAR_R * 1.2;
     const geo = new THREE.BoxGeometry(len, WALL_H, WALL_T);
     const mat = T.solid && !T.last ? this.solidMat : new THREE.MeshLambertMaterial({
-      map: this.wallTex[0], color: T.tint, emissive: 0xffffff, emissiveIntensity: 0,
+      map: this.wallTex[0], color: T.tint, emissive: 0xffd9a0, emissiveIntensity: 0,
     });
     const m = new THREE.Mesh(geo, mat);
     const cx = (a.x + b.x) / 2, cz = (a.y + b.y) / 2;
@@ -310,7 +320,7 @@ export class World {
   }
 
   #floor(area, color, size, hex) {
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshLambertMaterial({ map: floorTexture(color, hex) }));
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshLambertMaterial({ map: floorTexture(color, hex, size / (hex ? 8.9 : 5)) }));
     f.rotation.x = -Math.PI / 2;
     f.position.copy(area.origin);
     f.receiveShadow = true;
@@ -322,7 +332,12 @@ export class World {
     const hub = new Area('hub', '母船の部屋', new THREE.Vector3(0, 0, 0), HUB_R);
     hub.bg = 0x9fd8e8;
     this.areas.hub = hub;
-    this.#floor(hub, '#cdbf9e', 320, true);
+    // 床はラスト壁の先の崖で途切れる
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(320, 160 - CLIFF_Z), new THREE.MeshLambertMaterial({ map: floorTexture('#cdbf9e', true, 36, 36 * (160 - CLIFF_Z) / 320) }));
+    fl.rotation.x = -Math.PI / 2;
+    fl.position.set(0, 0, (160 + CLIFF_Z) / 2);
+    fl.receiveShadow = true;
+    this.scene.add(fl);
     // 正面(+Z)の辺 = チュートリアル壁、背面(-Z) = ラスト壁、他は壊せない
     this.#honeycomb(hub, [{ q: 0, r: 0, ring: 0 }], (e) => (e.side === 1 ? T_TUT : e.side === 4 ? T_LAST : T_SOLID));
     this.tutorialWall = hub.walls.find((w) => w.tier === T_TUT);
@@ -344,6 +359,8 @@ export class World {
     this.scene.add(seal);
     this.seal = seal;
     this.lastWall.mesh.material.color.setHex(0x7a3040);
+
+    this.#cliff(hub);
 
     // 納品所の松明 (母船のハッチ両脇)
     for (const s of [-1, 1]) this.#torch(hub, s * 3.4, 6.2);
@@ -387,6 +404,35 @@ export class World {
     });
   }
 
+  /** ラスト壁の先: 岩棚と崖。見えない柵で落ちないようにする */
+  #cliff(hub) {
+    const z0 = this.lastWall.c.y; // ≒ -13
+    const face = new THREE.Mesh(new THREE.BoxGeometry(320, 200, 6), new THREE.MeshLambertMaterial({ color: 0x8a7458 }));
+    face.position.set(0, -100.02, CLIFF_Z - 3);
+    this.scene.add(face);
+    // ふちの岩
+    for (let x = -150; x <= 150; x += 3.2 + Math.random() * 2) {
+      const r = toonMesh(new THREE.DodecahedronGeometry(0.6 + Math.random() * 0.7, 0), 0x9a8466, { outline: Math.abs(x) < 30 });
+      r.position.set(x, 0.1, CLIFF_Z + 0.3 + Math.random() * 0.6);
+      r.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+      this.scene.add(r);
+    }
+    // 崖の下に立つ遠くの岩柱
+    for (let i = 0; i < 30; i++) {
+      const top = -40 + Math.random() * 50, h = 200;
+      const rad = 4 + Math.random() * 9;
+      const col = toonMesh(new THREE.CylinderGeometry(rad, rad * 1.3, h, 6), [0xa08868, 0x8a7a64, 0xb49a74][i % 3], { outline: i < 12, shadow: false });
+      const near = i < 12;
+      col.position.set((Math.random() - 0.5) * (near ? 140 : 360), top - h / 2, CLIFF_Z - (near ? 22 + Math.random() * 60 : 90 + Math.random() * 200));
+      col.rotation.y = Math.random();
+      this.scene.add(col);
+    }
+    // 見えない柵 (岩棚の外へ出られない)
+    const P = (x, z) => new THREE.Vector2(x, z);
+    const W = 13, e = CLIFF_Z + 1.2;
+    hub.fences = [[P(-7.5, z0), P(-W, z0)], [P(-W, z0), P(-W, e)], [P(-W, e), P(W, e)], [P(W, e), P(W, z0)], [P(W, z0), P(7.5, z0)]];
+  }
+
   setSignCrystal(stageId) {
     const st = STAGES.find((s) => s.id === stageId);
     const h = this.hubHoses[stageId];
@@ -410,7 +456,7 @@ export class World {
     area.bg = st.bg;
     area.stage = st;
     this.areas[st.id] = area;
-    this.#floor(area, st.floor, 200, false);
+    this.#floor(area, st.floor, Math.ceil((st.rings * 1.5 + 1) * STAGE_R * 2 + 80), false);
     const cells = [];
     for (let q = -st.rings; q <= st.rings; q++) for (let r = -st.rings; r <= st.rings; r++) {
       const d = hexDist(q, r);
@@ -550,6 +596,13 @@ export class World {
         pos.z += (ez / d) * (r - d);
       }
     }
+    for (const [a, b] of this.cur.fences || []) {
+      const abx = b.x - a.x, abz = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((pos.x - a.x) * abx + (pos.z - a.y) * abz) / (abx * abx + abz * abz)));
+      const ex = pos.x - (a.x + abx * t), ez = pos.z - (a.y + abz * t);
+      const d = Math.hypot(ex, ez);
+      if (d < r) { const k = d || 0.0001; pos.x += (ex / k) * (r - d); pos.z += (ez / k) * (r - d); }
+    }
     for (const c of [...this.cur.circles, ...extra]) {
       const dx = pos.x - c.x, dz = pos.z - c.z;
       const d = Math.hypot(dx, dz), m = r + c.r;
@@ -565,7 +618,8 @@ export class World {
   damage(w, amount) {
     if (!w.alive) return false;
     w.shake = 0.18;
-    w.flash = 1;
+    // 光り方はおだやかに積み上げる (速く殴っても点滅しない。殴り続けると明るいまま)
+    w.flash = Math.min(1, w.flash + 0.45);
     if (TIERS[w.tier].solid) return false;
     w.hp -= amount;
     const ratio = Math.max(0, w.hp / w.maxHp);
@@ -631,6 +685,12 @@ export class World {
     rim.position.copy(pos).setY(0.12);
     this.scene.add(rim);
     this.depotRims.push(rim);
+    // どこからでも見える光の柱 (桶の目印)
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.6, 90, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.2, fog: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    beacon.position.copy(pos).setY(45);
+    this.scene.add(beacon);
+    area.beacon = beacon;
     const out = pos.clone().sub(area.origin).setY(0).normalize();
     const side = new THREE.Vector3(-out.z, 0, out.x);
     for (const s of [-1, 1]) {
@@ -676,8 +736,8 @@ export class World {
         w.mesh.position.copy(w.home);
       }
       if (w.flash > 0 && w.mesh.material.emissive) {
-        w.flash = Math.max(0, w.flash - dt * 8);
-        w.mesh.material.emissiveIntensity = w.flash * 0.5;
+        w.flash = Math.max(0, w.flash - dt * 2.5);
+        w.mesh.material.emissiveIntensity = w.flash * 0.22;
       } else w.flash = 0;
     }
     for (const r of this.depotRims) r.material.color.setHSL(0.12, 1, 0.55 + Math.sin(this.time * 3) * 0.12);

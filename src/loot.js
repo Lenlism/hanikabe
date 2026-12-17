@@ -78,7 +78,8 @@ export class Loot {
         p.y = 0.25 + Math.sin(this.time * 3 + it.seed) * 0.08;
         it.m.rotation.y += dt * 1.5;
         const d = Math.hypot(p.x - target.x, p.z - target.z);
-        if (d < magnet && room() - this.inFly > 0 && !(it.claimed && it.claimed.target === it)) { it.state = 'fly'; it.t = 0; this.inFly++; }
+        // ホコウオが狙っている残骸でもカニが優先して拾える (ホコウオは狙いを変える)
+        if (d < magnet && room() - this.inFly > 0) { it.state = 'fly'; it.t = 0; this.inFly++; }
       }
       if (it.state === 'fly') {
         it.t += dt;
