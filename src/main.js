@@ -12,6 +12,7 @@ import { Helpers, HELPERS } from './helpers.js';
 import { settings, actionOf, keyLabel } from './settings.js';
 import { Menu, CHARS } from './menu.js';
 import { Talks } from './talk.js';
+import { Intro } from './intro.js';
 
 // ---- 基本セットアップ ----------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -70,6 +71,7 @@ const state = {
   playTime: 0,
   layout: 2,       // ステージの形の版 (変わったらステージの壁を元に戻す)
   trueEnd: false,
+  introSeen: false,
 };
 let layoutReset = false;
 const hstat = (id) => { const u = HELPER_UPS.find((x) => x.id === id); return u.val(state.hlv[id] || 0); };
@@ -91,7 +93,7 @@ function load() {
       d.layout = 2;
       layoutReset = true;
     }
-    // 帰巣ホースは残骸レーダーに置き換え (買っていた人はそのまま使える)
+    // 帰巣ホースは壁レーダーに置き換え (買っていた人はそのまま使える)
     if (d.skills?.home) { d.skills.radar = true; delete d.skills.home; }
     Object.assign(state.lv, d.lv || {});
     Object.assign(state, { ...d, lv: state.lv });
@@ -127,6 +129,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (menu.isOpen || mode === 'pause' || mode === 'result') return;
+  if (mode === 'intro') { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); intro.skip(); } return; }
   const act = actionOf(e.code);
   if (act === 'punch' || act === 'dash' || e.code === 'Tab') e.preventDefault();
   if (mode === 'shop') { if (!e.repeat && (act === 'interact' || act === 'skill4')) closeShop(); return; }
@@ -229,6 +232,7 @@ const menu = new Menu({
 });
 function onEscape() {
   if (performance.now() < escIgnoreUntil) return;
+  if (mode === 'intro') { intro.skip(); return; }
   if (menu.isOpen) { menu.back(); return; }
   if (mode === 'shop') { closeShop(); return; }
   if (mode === 'talk') { endTalk(); return; }
@@ -281,6 +285,7 @@ function switchArea(id) {
   scene.background.setHex(world.cur.bg);
   scene.fog.color.setHex(world.cur.bg);
   $('areaName').textContent = world.cur.name;
+  updateWallCount();
   // 部屋の広さに合わせてミニマップとドローンの高さを変える
   const rings = world.cur.stage ? world.cur.stage.rings : 0;
   minimap.range = world.cur.id === 'hub' ? 30 : world.cur.R * 3.4;
@@ -309,11 +314,39 @@ function startGame() {
   if (mode !== 'title') return;
   menu.close();
   $('title').classList.add('hide');
-  document.body.classList.add('playing');
   switchArea('hub');
+  // 新しく始めた時はオープニングムービー
+  if (!hasSave && !state.introSeen) { startIntro(); return; }
+  document.body.classList.add('playing');
   spawnFromShip();
   if (layoutReset) setTimeout(() => toast('ステージが広くなったので、ステージの壁が元に戻りました（お金・強化はそのまま）'), 1500);
 }
+
+// ---- オープニングムービー ----
+const intro = new Intro(scene, {
+  ship, crab, fx, sfx,
+  repair: () => state.repair,
+  caption: (t) => { if ($('introCap').textContent !== t) { $('introCap').textContent = t; $('introCap').classList.toggle('show', !!t); } },
+  fade: (v) => { $('introFade').style.opacity = v; },
+  onShake: (v) => { shake = Math.max(shake, v); },
+});
+function startIntro() {
+  mode = 'intro';
+  keys.clear(); punchHeld = false;
+  $('intro').classList.add('show');
+  intro.start();
+}
+function endIntro() {
+  $('intro').classList.remove('show');
+  state.introSeen = true;
+  document.body.classList.add('playing');
+  camYaw = 0;
+  camTarget.copy(crab.root.position).setY(1.6);
+  land();
+  save();
+  setTimeout(() => toast('クリックするとマウスで視点を動かせます'), 800);
+}
+$('introSkip').addEventListener('click', () => intro.skip());
 
 function spawnFromShip() {
   mode = 'travel';
@@ -435,6 +468,7 @@ function hitWall(wall, dmg, crit, at, dir, depth = 0) {
     shake = Math.max(shake, depth ? 0.45 : 0.6);
     hitstop = Math.max(hitstop, depth ? 0.05 : 0.12);
     queueChain(wall, depth);
+    updateWallCount();
     if (wall.tier === T_TUT) { state.tutorialBroken = true; refreshObjective(true); }
     else if (state.escaped) refreshObjective(false);
     save();
@@ -524,12 +558,20 @@ function updateTubMark() {
   tubEl.querySelector('i').style.transform = `rotate(${Math.atan2(-y, x)}rad)`;
 }
 
+// 今のエリアの残りの壁 (ミニマップの下に常に出す)
+function updateWallCount() {
+  const [left, all] = world.areaWalls();
+  $('wallCount').textContent = left ? `残りの壁 ${left} / ${all}` : `壁はすべて壊した！`;
+  $('wallCount').classList.toggle('done', left === 0);
+}
+
 function rollDamage(mul = 1) {
   const crit = Math.random() < stat('crit');
   return { dmg: Math.max(1, Math.round(stat('power') * mul * (crit ? 3 : 1))), crit };
 }
 
 crab.onStrike = (side, tip) => {
+  if (mode === 'intro') { intro.strike(tip); return; }
   fwd.set(Math.sin(crab.root.rotation.y), 0, Math.cos(crab.root.rotation.y));
   const wall = world.wallAt(tip, 0.45) || world.wallAt(tmp.copy(tip).addScaledVector(fwd, 0.6), 0.35);
   if (!wall) { sfx.whoosh(); return; }
@@ -579,8 +621,15 @@ function useSkill(id) {
   cooldowns[id] = sk.cd;
 }
 
-// ---- 残骸レーダー: 残っている残骸の上に光の柱を立てる ----
+// ---- 壁レーダー: 残っている壁 (水色) と残骸 (黄色) を光らせる ----
 const RADAR_MAX = 500;
+const wallBeams = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.35, 0.6, 26, 6, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0x5fe8ff, transparent: true, opacity: 0.4, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }),
+  RADAR_MAX);
+wallBeams.count = 0;
+wallBeams.frustumCulled = false;
+scene.add(wallBeams);
 const radarBeams = new THREE.InstancedMesh(
   new THREE.CylinderGeometry(0.18, 0.35, 30, 6, 1, true),
   new THREE.MeshBasicMaterial({ color: 0xfff27a, transparent: true, opacity: 0.45, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }),
@@ -594,13 +643,24 @@ function startRadar() {
   radarT = 10;
   fx.ring(crab.root.position, 14, 0xfff27a);
   sfx.zap();
-  const n = loot.items.length;
-  toast(n ? `残骸レーダー：このエリアに残骸が ${n} 個` : '残骸レーダー：このエリアに残骸はない');
+  const n = loot.items.length, [w] = world.areaWalls();
+  toast(`壁レーダー：残りの壁 ${w} 枚・残骸 ${n} 個`);
 }
 function updateRadar(dt) {
   radarT = Math.max(0, radarT - dt);
   minimap.radar = radarT;
-  if (radarT <= 0) { radarBeams.count = 0; return; }
+  world.radar = radarT;
+  if (radarT <= 0) { radarBeams.count = 0; wallBeams.count = 0; return; }
+  let j = 0;
+  for (const w of world.cur.walls) {
+    if (j >= RADAR_MAX) break;
+    if (!w.alive || TIERS[w.tier].solid) continue;
+    radarM.makeTranslation(w.c.x, 13 + w.h / 2, w.c.y);
+    wallBeams.setMatrixAt(j++, radarM);
+  }
+  wallBeams.count = j;
+  wallBeams.instanceMatrix.needsUpdate = true;
+  wallBeams.material.opacity = Math.min(1, radarT) * (0.3 + Math.sin(performance.now() / 170) * 0.08);
   let i = 0;
   for (const it of loot.items) {
     if (i >= RADAR_MAX) break;
@@ -750,7 +810,7 @@ function interactTarget() {
   const p = crab.root.position;
   if (world.cur.id === 'hub') {
     if (p.distanceTo(ship.pos) < ship.radius + 2.8) {
-      return readyToEscape() ? { kind: 'board', label: '母船に乗り込む' }
+      return readyToEscape() ? { kind: 'board', label: world.wallsLeft === 0 ? '母船に乗り込む（すべての壁を壊した！）' : '母船に乗り込む' }
         : { kind: 'shop', label: state.escaped ? '母船ショップ（飛び立つ）' : '母船ショップ' };
     }
     if (state.hosesOpen) {
@@ -979,9 +1039,9 @@ function showResult(kind = 'escape') {
     <div><span>プレイ時間</span><b>${Math.floor(m / 60) ? `${Math.floor(m / 60)}時間` : ''}${m % 60}分${String(s).padStart(2, '0')}秒</b></div>`;
   const title = { escape: '脱出成功！', flight: 'ひとっ飛び！', true: '真エンディング' }[kind];
   const msg = {
-    escape: 'カベハカニたちは母船でラスト壁を突き破り、崖の向こうへ飛び出した！<br>……でも迷宮には、まだ壊していない壁が残っている。<b>すべての壁を壊してから飛び立つと……？</b>',
+    escape: 'カベハカニたちは母船でハチの巣の外壁を突き破り、崖の向こうへ飛び出した！<br>……でも迷宮には、まだ壊していない壁が残っている。<b>すべての壁を壊してから飛び立つと……？</b>',
     flight: `崖の向こうをひと回りして、母船の部屋に戻ってきた。<br>すべての壁を壊してから飛び立つと……？（残り ${left.toLocaleString()} 枚）`,
-    true: 'ハチの巣の迷宮から、壁という壁がすべて消えた。<br>もう閉じ込めるものは何もない。カベハカニと仲間たちを乗せた母船は、<br>夜明けの空を抜けて、なつかしい海へ帰っていった。',
+    true: 'ハチの巣は、壁という壁がすべて崩れ去った。<br>もう閉じ込めるものは何もない。カベハカニと仲間たちを乗せた母船は、<br>夜明けの空を突き抜けて、ふたたび宇宙の冒険へと旅立っていった。',
   }[kind];
   $('resultTitle').textContent = title;
   $('resultMsg').innerHTML = msg;
@@ -1173,7 +1233,7 @@ function frame() {
   fx.update(dt);
   helpers.update(dt, helperCtx, mode === 'play');
   drone.update(mode === 'pause' ? 0 : realDt, p, camYaw, birdHeld && (mode === 'play' || mode === 'shop' || mode === 'talk'));
-  drone.group.visible = crab.root.visible && drone.bird < 0.4;
+  drone.group.visible = crab.root.visible && drone.bird < 0.4 && mode !== 'intro';
   buffT = Math.max(0, buffT - dt);
   $('buff').classList.toggle('show', buffT > 0 && (mode === 'play' || mode === 'talk'));
   $('birdBadge').classList.toggle('show', drone.bird > 0.5);
@@ -1208,7 +1268,9 @@ function frame() {
   if (it) $('promptText').textContent = it.label;
 
   // カメラ
-  if (mode === 'title') {
+  if (mode === 'intro') {
+    if (intro.update(realDt, camera)) endIntro();
+  } else if (mode === 'title') {
     titleT += realDt;
     camera.position.set(Math.sin(titleT * 0.08) * 40, 30, Math.cos(titleT * 0.08) * 40);
     camera.lookAt(0, 0, 0);
@@ -1254,7 +1316,7 @@ function frame() {
   renderer.render(scene, camera);
   fx.updateLabels();
   updateHpBar(realDt);
-  if (mode !== 'title') minimap.draw({ world, crab, camYaw, loot, ship, state, hubHosesOpen: state.hosesOpen, helpers });
+  if (mode !== 'title' && mode !== 'intro') minimap.draw({ world, crab, camYaw, loot, ship, state, hubHosesOpen: state.hosesOpen, helpers });
   requestAnimationFrame(frame);
 }
 
@@ -1330,7 +1392,7 @@ window.__game = {
   crab, world, ship, state, keys, loot, startGame, useSkill, travelTo, interact, updateHud, takeCrystal, startEnding,
   get mode() { return mode; },
   get yaw() { return camYaw; }, openShop, closeShop, hstat, openPause, resume, menu, startTalk, advanceTalk, tryDash,
-  get talk() { return talk; }, en, showResult, get chainQ() { return chainQ; }, hitWall, settings,
+  get talk() { return talk; }, intro, en, showResult, get chainQ() { return chainQ; }, hitWall, settings,
   setPunch: (v) => (punchHeld = v), setYaw: (v) => (camYaw = v),
   setView: (v, d = camDist, pitch = camPitch) => { viewOffset = v; camDist = d; camPitch = pitch; },
 };

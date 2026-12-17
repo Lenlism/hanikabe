@@ -319,6 +319,7 @@ export class Crab {
     let eyeY = 1;
     if (this.blinkTimer < 0.12) eyeY = Math.max(0.1, Math.abs(this.blinkTimer - 0.06) / 0.06);
     if (this.blinkTimer < 0) this.blinkTimer = 2 + Math.random() * 3;
+    if (this.eyesClosed) eyeY = 0.1; // 眠っている (オープニング)
     for (const e of this.eyes) e.scale.y = eyeY;
 
     // 回転攻撃中は腕を左右に広げて回る

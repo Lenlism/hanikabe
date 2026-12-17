@@ -82,8 +82,9 @@ export class Minimap {
     for (const w of area.walls) {
       if (!w.alive) continue;
       const [x1, y1] = P(w.a.x, w.a.y), [x2, y2] = P(w.b.x, w.b.y);
-      g.strokeStyle = TIERS[w.tier].map;
-      g.lineWidth = w.tier === T_LAST ? 5 : w.tier === T_SOLID ? 4 : 3.2;
+      const lit = this.radar > 0 && !TIERS[w.tier].solid;
+      g.strokeStyle = lit ? '#5fe8ff' : TIERS[w.tier].map;
+      g.lineWidth = w.tier === T_LAST ? 5 : w.tier === T_SOLID ? 4 : lit ? 4.5 : 3.2;
       g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
     }
 

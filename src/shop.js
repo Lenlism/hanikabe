@@ -15,7 +15,7 @@ export const UPGRADES = [
 ];
 
 export const SKILLS = [
-  { id: 'radar', key: '1', name: '残骸レーダー',   desc: '10秒間、エリアに残っている残骸の場所を光の柱とミニマップで表示する', cost: 60,  cd: 12 },
+  { id: 'radar', key: '1', name: '壁レーダー',     desc: '10秒間、エリアに残っている壁（水色）と残骸（黄色）を光らせ、ミニマップにも表示する', cost: 60,  cd: 12 },
   { id: 'spin',  key: '2', name: '回転ハサミ',     desc: '周りの壁すべてにパンチ力×4のダメージ',     cost: 150, cd: 8 },
   { id: 'rush',  key: '3', name: 'ハサミラッシュ', desc: '5秒間パンチ速度×2.5',                       cost: 400, cd: 25 },
   { id: 'remote', key: '4', name: '母船通信機',  desc: 'どこにいても母船のショップを開ける',         cost: 250 },

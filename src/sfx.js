@@ -86,6 +86,20 @@ export class Sfx {
     this.#tone(f * 2, f * 2.2, 0.1, 0.06, 'square', 0.03);
     this.#noise(0.2, 1800 + n * 200, 0.7, 0.25, 'bandpass');
   }
+  /** ハチの羽音 */
+  buzz(dur = 1.2, vol = 0.12) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), lfo = this.ctx.createOscillator(), lg = this.ctx.createGain(), g = this.ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.value = 150;
+    lfo.frequency.value = 28; lg.gain.value = 30;
+    lfo.connect(lg).connect(o.frequency);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(this.master);
+    o.start(t); lfo.start(t); o.stop(t + dur); lfo.stop(t + dur);
+  }
   talk() { this.#tone(820 + Math.random() * 200, 700, 0.05, 0.08, 'triangle'); }
   click() { this.#tone(900, 1100, 0.05, 0.1, 'triangle'); }
   reel(dur) { this.#tone(500, 1400, dur, 0.06, 'sawtooth'); this.#noise(dur, 3000, 3, 0.06, 'bandpass'); }

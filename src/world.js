@@ -232,6 +232,12 @@ export class World {
   }
 
   get walls() { return this.cur.walls; }
+  /** 今のエリアの壊せる壁 [残り, 全部] */
+  areaWalls(area = this.cur) {
+    let left = 0, all = 0;
+    for (const w of area.walls) if (!TIERS[w.tier].solid) { all++; if (w.alive) left++; }
+    return [left, all];
+  }
   /** 壊せる壁のうち残っている数 (全エリア) */
   get wallsLeft() {
     let n = 0;
@@ -735,9 +741,18 @@ export class World {
       } else if (w.flash > 0) {
         w.mesh.position.copy(w.home);
       }
-      if (w.flash > 0 && w.mesh.material.emissive) {
+      const mat = w.mesh.material;
+      if (this.radar > 0 && !TIERS[w.tier].solid && mat.emissive) {
+        // 壁レーダー: 壊せる壁を水色に光らせる
+        if (!w.radarOn) { w.radarOn = true; mat.emissive.setHex(0x3fd8ff); }
         w.flash = Math.max(0, w.flash - dt * 2.5);
-        w.mesh.material.emissiveIntensity = w.flash * 0.22;
+        mat.emissiveIntensity = Math.min(1, this.radar) * (0.38 + Math.sin(this.time * 6) * 0.14) + w.flash * 0.15;
+        continue;
+      }
+      if (w.radarOn) { w.radarOn = false; mat.emissive.setHex(0xffd9a0); mat.emissiveIntensity = 0; }
+      if (w.flash > 0 && mat.emissive) {
+        w.flash = Math.max(0, w.flash - dt * 2.5);
+        mat.emissiveIntensity = w.flash * 0.22;
       } else w.flash = 0;
     }
     for (const r of this.depotRims) r.material.color.setHSL(0.12, 1, 0.55 + Math.sin(this.time * 3) * 0.12);

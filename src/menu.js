@@ -5,7 +5,7 @@ export const CHARS = [
   {
     id: 'crab', name: 'カベハカニ', color: '#14b0bf', always: true,
     role: '主人公・壁を殴るカニ',
-    text: 'ハチの巣のような壁の迷宮に、母船ごと閉じ込められてしまったカニ。自慢のハサミで壁を殴り、残骸を売って母船を直し、脱出をめざす。',
+    text: '宇宙船で冒険をしていたカニ。ハチのような生命体に船ごとつかまり、巣に閉じ込められてしまった。自慢のハサミで巣の壁を殴り、残骸を売って母船を直し、脱出の糸口を探す。',
     like: '好きなもの：壁が崩れる瞬間の手ごたえ',
   },
   {
@@ -163,7 +163,10 @@ export class Menu {
 
   #chars() {
     const known = this.cb.known();
-    return `<div class="chars">${CHARS.map((c) => {
+    return `<div class="chars"><div class="story"><b>ものがたり</b>
+      宇宙船で冒険をしていたカベハカニたちは、ハチのような生命体につかまってしまった。
+      ハニカム構造の巣に閉じ込められたカベハカニたちは、巣を壊して脱出の糸口を探す。
+      納品所に置いた松明は、煙でハチを落ち着かせるためのもの。</div>${CHARS.map((c) => {
       const ok = c.always || known[c.id];
       return `<div class="char ${ok ? '' : 'unknown'}" style="--c:${c.color}">
         <div class="face">${ok ? c.name[0] : '？'}</div>
